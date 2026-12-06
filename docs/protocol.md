@@ -20,6 +20,7 @@ says what a client does with them.
 - [Calls](#calls)
 - [Updates](#updates)
 - [Catching up](#catching-up)
+- [Notify levels](#notify-levels)
 - [Link previews](#link-previews)
 - [Bots](#bots)
 - [The HTTP Bot API](#the-http-bot-api)
@@ -130,7 +131,7 @@ sequence and carries its number:
 
 - **The account's sequence.** Things that happen to the caller: joining or
   leaving a channel or a team, someone leaving one of the caller's teams,
-  muting a channel, saving a message, the voice channels of the caller's
+  setting a channel's notify level, saving a message, the voice channels of the caller's
   teams. A bot's account sequence also holds
   everything it receives from its channels, and the button presses on its
   messages. These carry `pts` and `pts_count` and no `pts_channel_id`.
@@ -203,6 +204,35 @@ and a channel is caught up when it is opened.
 Replayed messages are as they are now: a message deleted since is left out
 (its `MessageDeleted` follows), an edited one comes edited. The server keeps
 updates for seven days by default (`services.updates.retention`).
+
+## Notify levels
+
+Each person picks, for each channel, which of its messages notify them: a
+push to their apps, or a notice in the apps and on the web. The level is a
+`NotifyLevel` of [`types.proto`](../api/protobuf/proto/gochat/v1/types.proto):
+
+| Level | Notifies of |
+| --- | --- |
+| `ALL` | Every message. The default of direct and group conversations. |
+| `MENTIONS` | Messages that mention the person, `@channel`, `@all` or `@here`, and replies in threads they follow. The default of channels. |
+| `NOTHING` | No message: the channel is muted, and shows no unread mark. |
+
+Mentions still count at every level, as `Channel.mention_count`.
+
+- `ChannelService.SetChannelNotifyLevel(channel_id, level)` sets it;
+  unspecified goes back to the channel's default.
+- `Channel.notify_level`, in `ListChannels` and `GetChannel`, is the
+  caller's level, never unspecified.
+- `ChannelMuted`, on the account's sequence, says the caller set it; its
+  `level` is never unspecified.
+- `ListMutedChannels` gives `levels`, every level the caller chose, by
+  channel id, for channels of other teams too. A channel left out is at
+  its default.
+
+Mutes from before levels still work: `SetChannelMuted` with `muted` sets
+`NOTHING`, and without it the default; `muted` on `Channel` and
+`ChannelMuted`, and `ListMutedChannels.channel_ids`, are set for channels
+at `NOTHING`.
 
 ## Link previews
 

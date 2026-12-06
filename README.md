@@ -225,13 +225,15 @@ pushed, and the apps run as before.
   signed out, then asks FCM again to drop the token. APNs' are
   `mutable-content`: the iOS app's notification service extension shows
   "Signed out" in place of the message.
-- The server pushes what the apps and the web show a notice for: messages
-  in direct and group conversations, replies in threads the person takes
-  part in, and mentions of them, by name or `@channel`. `@here` calls for
-  those online, so it pushes to no one.
+- The server pushes what the apps and the web show a notice for, by each
+  person's notify level for the channel: all messages, mentions only, or
+  nothing. Direct and group conversations start at all, channels at
+  mentions. At mentions a message calls for the person when it mentions
+  them, by name or `@channel`, or replies in a thread they take part in.
+  `@here` calls for those online, so it pushes to no one.
 - It pushes only to people with no connection open anywhere, an app or a
-  tab: those see the message there. It never pushes in a channel they
-  muted, or while they do not want to be disturbed.
+  tab: those see the message there. It never pushes in a channel at
+  nothing, which is muted, or while they do not want to be disturbed.
 - A push names the author and the channel, and says what the message says
   as the notices do: one line, cut at 140 characters, or "Sent a file".
   With `services.push.excerpts` off it says "New message" alone, and FCM
