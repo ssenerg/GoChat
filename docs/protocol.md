@@ -245,6 +245,13 @@ The token is the bot's only credential: keep it secret. Only its hash is
 stored. Resetting it (`ResetBotToken`) stops the old one at once and
 closes the bot's sockets.
 
+An **incoming webhook** (`CreateHook`) is a bot that only posts to one
+channel. Its token, `h_` and 43 characters, signs nothing in: it is good
+for `PostHook` only, which `POST /hooks/<token>` makes (see
+[bots.md](bots.md#incoming-webhooks)). `ListHooks` lists a channel's;
+`ResetBotToken` and `DeleteBot` reset and delete them. A message a webhook
+posts may carry `author_name`, the name to show in place of its author's.
+
 A bot connects as a person does, with its token in the hello, and receives
 **everything in its account's sequence**: a bot keeps one number and asks
 for nothing else. Its owner adds it to teams they may invite people to;

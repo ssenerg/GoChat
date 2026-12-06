@@ -133,9 +133,11 @@ iosApp/      the Xcode project: a SwiftUI shell that shows the shared screens
   and mentions. A tap opens the conversation or the thread, in its team.
 
 What stays on the web: managing bots (creating them, their tokens,
-webhooks and teams) and the Administration pages. The apps show bots'
-messages, buttons and commands, and system admins see every team's
-reports, but they create no bots and manage no one's account.
+webhooks and teams), incoming webhooks, and the Administration pages. The
+apps show bots' messages, buttons and commands, and system admins see every
+team's reports, but they create no bots and manage no one's account. They
+show an incoming webhook's messages under its name, not the `author_name`
+a post gives.
 
 ## Building
 
