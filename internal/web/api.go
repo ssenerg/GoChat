@@ -43,7 +43,7 @@ const (
 )
 
 // apiCalls are the calls of the chat API apps may make: the unary calls of
-// the services people use. Photos go through /api/v1/photo and
+// the services people use. Photos go through /api/v2/photo and
 // /api/v2/teams/{team}/photo, which turn any picture into the square one the
 // server stores; the streams belong to gateways and to the file endpoints,
 // which serve files and pictures, so FileService opens only its usage.
