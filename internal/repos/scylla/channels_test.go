@@ -16,7 +16,7 @@ func TestNotifyLevelsLive(t *testing.T) {
 	r := liveRepository(t)
 	ctx := context.Background()
 	me, muted, ch, other := ids.New(), ids.New(), ids.New(), ids.New()
-	// A mute from before levels, as 0029 finds it.
+	// A mute from before levels, as 0030 finds it.
 	if err := r.query(ctx, "INSERT INTO channel_prefs (user_id, channel_id, muted) VALUES (?, ?, true)", me, muted).ExecRelease(); err != nil {
 		t.Fatal(err)
 	}
