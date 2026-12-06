@@ -9,7 +9,8 @@ call and update goes over `/api/v2/socket`, and attachments over
 - **Apps 0.2.x and older**, already installed: all of it. That is
   `/api/v1/rpc`, the `/api/v1/gateway` event socket, files, photos and
   `/api/v1/info`.
-- **Apps 0.3.0** use three endpoints that `/api/v2` does not serve yet:
+- **Apps 0.3.0** fall back to three endpoints on a server from before
+  step 1, whose `GET /api/v2/info` answers 404:
   - `GET /api/v1/info`, the `min_app_version` check at start and before
     signing in;
   - `GET /api/v1/photos/<u|t>/<id>/<version>`, people's and teams' photos;
@@ -27,10 +28,12 @@ call and update goes over `/api/v2/socket`, and attachments over
 
 ## Steps
 
-1. **Serve the three under `/api/v2`.** Add `GET /api/v2/info`,
-   `GET /api/v2/photos/...` and `POST /api/v2/photo` as aliases of the same
-   handlers, and list them in `protocol.md`. The app release after that
-   uses them, and falls back to `/api/v1/info` when a server answers 404.
+1. **Serve the three under `/api/v2`.** Done: `GET /api/v2/info`,
+   `GET /api/v2/photos/...` and `POST /api/v2/photo` are aliases of the
+   same handlers, listed in `protocol.md`. The apps use them. When
+   `/api/v2/info` answers 404 they ask `/api/v1/info`, and keep photos at
+   `/api/v1` too: servers since `/api/v2/socket` came (#16) lack the
+   aliases until this step.
 2. **Ship the apps at 0.3.0** (Android `versionCode` 3, iOS build 3).
 3. **Wait for adoption.** Allow the store rollout and a few weeks more.
    Self-hosted servers update on their own schedule, and apps reach every

@@ -111,12 +111,23 @@ People may make the unary calls the apps make over `/api/v1` (see
 [`internal/web/api.go`](../internal/web/api.go)), plus `UpdatesService` and
 the people's calls of `BotService`; apps tie their device's push token to
 the session with `PushService.RegisterDevice`. Of `FileService`, only
-`GetStorageUsage` is a call; files and pictures still move over HTTP:
-`POST /api/v2/files?channel_id=&name=` and `GET /api/v2/files/<id>` take the
-same bearer token as `/api/v1/files`, and `POST /api/v2/teams/<id>/photo`
-makes its body, any JPEG, PNG, GIF or WebP picture up to 10 MB, a team's
-photo for its admins, answering the `Team`. `GET /api/v2/previews/<id>`
-serves the pictures of [link previews](#link-previews). The calls open to bots are
+`GetStorageUsage` is a call; files and pictures still move over HTTP, with
+the session's bearer token:
+
+- `POST /api/v2/files?channel_id=&name=` uploads an attachment, and
+  `GET /api/v2/files/<id>` downloads one;
+- `GET /api/v2/photos/<u|t>/<id>/<version>` serves a person's (`u`) or a
+  team's (`t`) photo;
+- `POST /api/v2/photo` makes its body, any JPEG, PNG, GIF or WebP picture up
+  to 10 MB, the caller's photo, answering their `User`;
+- `POST /api/v2/teams/<id>/photo` does the same for a team, for its admins,
+  answering the `Team`;
+- `GET /api/v2/previews/<id>` serves the pictures of
+  [link previews](#link-previews).
+
+`GET /api/v2/info` needs no token: it answers the `ServerInfo`, the server's
+version and the oldest app it takes. A server from before it answers 404,
+and serves these photos only under `/api/v1`. The calls open to bots are
 [listed below](#what-bots-may-call).
 
 ## Updates
