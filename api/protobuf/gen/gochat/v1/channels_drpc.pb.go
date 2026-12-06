@@ -52,6 +52,7 @@ type DRPCChannelServiceClient interface {
 	MarkChannelRead(ctx context.Context, in *MarkChannelReadRequest) (*MarkChannelReadResponse, error)
 	SetChannelMuted(ctx context.Context, in *SetChannelMutedRequest) (*SetChannelMutedResponse, error)
 	ListMutedChannels(ctx context.Context, in *ListMutedChannelsRequest) (*ListMutedChannelsResponse, error)
+	SetChannelNotifyLevel(ctx context.Context, in *SetChannelNotifyLevelRequest) (*SetChannelNotifyLevelResponse, error)
 	UpdateChannel(ctx context.Context, in *UpdateChannelRequest) (*UpdateChannelResponse, error)
 	SetChannelPrivacy(ctx context.Context, in *SetChannelPrivacyRequest) (*SetChannelPrivacyResponse, error)
 	ArchiveChannel(ctx context.Context, in *ArchiveChannelRequest) (*ArchiveChannelResponse, error)
@@ -195,6 +196,15 @@ func (c *drpcChannelServiceClient) ListMutedChannels(ctx context.Context, in *Li
 	return out, nil
 }
 
+func (c *drpcChannelServiceClient) SetChannelNotifyLevel(ctx context.Context, in *SetChannelNotifyLevelRequest) (*SetChannelNotifyLevelResponse, error) {
+	out := new(SetChannelNotifyLevelResponse)
+	err := c.cc.Invoke(ctx, "/gochat.v1.ChannelService/SetChannelNotifyLevel", drpcEncoding_File_gochat_v1_channels_proto{}, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *drpcChannelServiceClient) UpdateChannel(ctx context.Context, in *UpdateChannelRequest) (*UpdateChannelResponse, error) {
 	out := new(UpdateChannelResponse)
 	err := c.cc.Invoke(ctx, "/gochat.v1.ChannelService/UpdateChannel", drpcEncoding_File_gochat_v1_channels_proto{}, in, out)
@@ -255,6 +265,7 @@ type DRPCChannelServiceServer interface {
 	MarkChannelRead(context.Context, *MarkChannelReadRequest) (*MarkChannelReadResponse, error)
 	SetChannelMuted(context.Context, *SetChannelMutedRequest) (*SetChannelMutedResponse, error)
 	ListMutedChannels(context.Context, *ListMutedChannelsRequest) (*ListMutedChannelsResponse, error)
+	SetChannelNotifyLevel(context.Context, *SetChannelNotifyLevelRequest) (*SetChannelNotifyLevelResponse, error)
 	UpdateChannel(context.Context, *UpdateChannelRequest) (*UpdateChannelResponse, error)
 	SetChannelPrivacy(context.Context, *SetChannelPrivacyRequest) (*SetChannelPrivacyResponse, error)
 	ArchiveChannel(context.Context, *ArchiveChannelRequest) (*ArchiveChannelResponse, error)
@@ -320,6 +331,10 @@ func (s *DRPCChannelServiceUnimplementedServer) ListMutedChannels(context.Contex
 	return nil, drpcerr.WithCode(errors.New("Unimplemented"), drpcerr.Unimplemented)
 }
 
+func (s *DRPCChannelServiceUnimplementedServer) SetChannelNotifyLevel(context.Context, *SetChannelNotifyLevelRequest) (*SetChannelNotifyLevelResponse, error) {
+	return nil, drpcerr.WithCode(errors.New("Unimplemented"), drpcerr.Unimplemented)
+}
+
 func (s *DRPCChannelServiceUnimplementedServer) UpdateChannel(context.Context, *UpdateChannelRequest) (*UpdateChannelResponse, error) {
 	return nil, drpcerr.WithCode(errors.New("Unimplemented"), drpcerr.Unimplemented)
 }
@@ -342,7 +357,7 @@ func (s *DRPCChannelServiceUnimplementedServer) DeleteConversation(context.Conte
 
 type DRPCChannelServiceDescription struct{}
 
-func (DRPCChannelServiceDescription) NumMethods() int { return 19 }
+func (DRPCChannelServiceDescription) NumMethods() int { return 20 }
 
 func (DRPCChannelServiceDescription) Method(n int) (string, drpc.Encoding, drpc.Receiver, interface{}, bool) {
 	switch n {
@@ -473,6 +488,15 @@ func (DRPCChannelServiceDescription) Method(n int) (string, drpc.Encoding, drpc.
 					)
 			}, DRPCChannelServiceServer.ListMutedChannels, true
 	case 14:
+		return "/gochat.v1.ChannelService/SetChannelNotifyLevel", drpcEncoding_File_gochat_v1_channels_proto{},
+			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
+				return srv.(DRPCChannelServiceServer).
+					SetChannelNotifyLevel(
+						ctx,
+						in1.(*SetChannelNotifyLevelRequest),
+					)
+			}, DRPCChannelServiceServer.SetChannelNotifyLevel, true
+	case 15:
 		return "/gochat.v1.ChannelService/UpdateChannel", drpcEncoding_File_gochat_v1_channels_proto{},
 			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
 				return srv.(DRPCChannelServiceServer).
@@ -481,7 +505,7 @@ func (DRPCChannelServiceDescription) Method(n int) (string, drpc.Encoding, drpc.
 						in1.(*UpdateChannelRequest),
 					)
 			}, DRPCChannelServiceServer.UpdateChannel, true
-	case 15:
+	case 16:
 		return "/gochat.v1.ChannelService/SetChannelPrivacy", drpcEncoding_File_gochat_v1_channels_proto{},
 			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
 				return srv.(DRPCChannelServiceServer).
@@ -490,7 +514,7 @@ func (DRPCChannelServiceDescription) Method(n int) (string, drpc.Encoding, drpc.
 						in1.(*SetChannelPrivacyRequest),
 					)
 			}, DRPCChannelServiceServer.SetChannelPrivacy, true
-	case 16:
+	case 17:
 		return "/gochat.v1.ChannelService/ArchiveChannel", drpcEncoding_File_gochat_v1_channels_proto{},
 			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
 				return srv.(DRPCChannelServiceServer).
@@ -499,7 +523,7 @@ func (DRPCChannelServiceDescription) Method(n int) (string, drpc.Encoding, drpc.
 						in1.(*ArchiveChannelRequest),
 					)
 			}, DRPCChannelServiceServer.ArchiveChannel, true
-	case 17:
+	case 18:
 		return "/gochat.v1.ChannelService/SetChannelVoice", drpcEncoding_File_gochat_v1_channels_proto{},
 			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
 				return srv.(DRPCChannelServiceServer).
@@ -508,7 +532,7 @@ func (DRPCChannelServiceDescription) Method(n int) (string, drpc.Encoding, drpc.
 						in1.(*SetChannelVoiceRequest),
 					)
 			}, DRPCChannelServiceServer.SetChannelVoice, true
-	case 18:
+	case 19:
 		return "/gochat.v1.ChannelService/DeleteConversation", drpcEncoding_File_gochat_v1_channels_proto{},
 			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
 				return srv.(DRPCChannelServiceServer).
@@ -800,6 +824,26 @@ func (x *drpcChannelService_ListMutedChannelsStream) GetStream() drpc.Stream {
 }
 
 func (x *drpcChannelService_ListMutedChannelsStream) SendAndClose(m *ListMutedChannelsResponse) error {
+	if err := x.MsgSend(m, drpcEncoding_File_gochat_v1_channels_proto{}); err != nil {
+		return err
+	}
+	return x.CloseSend()
+}
+
+type DRPCChannelService_SetChannelNotifyLevelStream interface {
+	drpc.Stream
+	SendAndClose(*SetChannelNotifyLevelResponse) error
+}
+
+type drpcChannelService_SetChannelNotifyLevelStream struct {
+	drpc.Stream
+}
+
+func (x *drpcChannelService_SetChannelNotifyLevelStream) GetStream() drpc.Stream {
+	return x.Stream
+}
+
+func (x *drpcChannelService_SetChannelNotifyLevelStream) SendAndClose(m *SetChannelNotifyLevelResponse) error {
 	if err := x.MsgSend(m, drpcEncoding_File_gochat_v1_channels_proto{}); err != nil {
 		return err
 	}

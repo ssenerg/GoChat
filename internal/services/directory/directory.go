@@ -86,7 +86,7 @@ type Repo interface {
 	ListAllUserChannels(ctx context.Context, userID gocql.UUID) ([]*models.ChannelMember, error)
 	ListLastReads(ctx context.Context, userID gocql.UUID) ([]*scylla.ChannelRead, error)
 	CountMentions(ctx context.Context, userID gocql.UUID) (map[gocql.UUID]int, error)
-	ListMuted(ctx context.Context, userID gocql.UUID) (map[gocql.UUID]bool, error)
+	ListNotifyLevels(ctx context.Context, userID gocql.UUID) (map[gocql.UUID]models.NotifyLevel, error)
 	ListCleared(ctx context.Context, userID gocql.UUID) (map[gocql.UUID]gocql.UUID, error)
 	ListThreadFollows(ctx context.Context, userID gocql.UUID, limit int) ([]*scylla.ThreadFollow, error)
 	GetMessage(ctx context.Context, channelID, id gocql.UUID) (*models.Message, error)
@@ -917,7 +917,7 @@ func (w *worker) listChannels(ctx context.Context, msg ListChannels) ([]*pb.Chan
 	if err != nil {
 		return nil, err
 	}
-	muted, err := w.Repo.ListMuted(ctx, msg.P.UserID)
+	levels, err := w.Repo.ListNotifyLevels(ctx, msg.P.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -958,7 +958,8 @@ func (w *worker) listChannels(ctx context.Context, msg ListChannels) ([]*pb.Chan
 			continue
 		}
 		view.MentionCount = int32(min(mentions[ch.ID], 9999)) //nolint:gosec // bounded
-		view.Muted = muted[ch.ID]
+		view.NotifyLevel = convert.NotifyLevel(levels[ch.ID], ch.Kind.Conversation())
+		view.Muted = view.NotifyLevel == pb.NotifyLevel_NOTIFY_LEVEL_NOTHING
 		view.Pts = pts[ch.ID]
 		out = append(out, view)
 	}
@@ -1147,14 +1148,17 @@ func (w *worker) me(ctx context.Context, p *models.Principal) (*MeResult, error)
 	return &MeResult{User: convert.User(u), Email: u.Email, HasPassword: u.PasswordHash != ""}, nil
 }
 
-func (w *worker) listMuted(ctx context.Context, p *models.Principal) ([]string, error) {
-	muted, err := w.Repo.ListMuted(ctx, p.UserID)
+func (w *worker) listMuted(ctx context.Context, p *models.Principal) (*pb.ListMutedChannelsResponse, error) {
+	levels, err := w.Repo.ListNotifyLevels(ctx, p.UserID)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(muted))
-	for id := range muted {
-		out = append(out, id.String())
+	out := &pb.ListMutedChannelsResponse{Levels: make(map[string]pb.NotifyLevel, len(levels))}
+	for id, l := range levels {
+		out.Levels[id.String()] = convert.NotifyLevel(l, false)
+		if l == models.NotifyNothing {
+			out.ChannelIds = append(out.ChannelIds, id.String())
+		}
 	}
 	return out, nil
 }

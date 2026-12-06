@@ -432,9 +432,12 @@ func (a *channel) view(p *models.Principal) (*pb.Channel, error) {
 	}
 	ctx, cancel := a.ctx()
 	defer cancel()
-	if out.Muted, err = a.Repo.IsMuted(ctx, p.UserID, a.id); err != nil {
-		a.Logger.Warn("failed to read a channel's mute", zap.String("channel", a.id.String()), zap.Error(err))
+	level, err := a.Repo.NotifyLevel(ctx, p.UserID, a.id)
+	if err != nil {
+		a.Logger.Warn("failed to read a channel's notify level", zap.String("channel", a.id.String()), zap.Error(err))
 	}
+	out.NotifyLevel = convert.NotifyLevel(level, a.ch.Kind.Conversation())
+	out.Muted = out.NotifyLevel == pb.NotifyLevel_NOTIFY_LEVEL_NOTHING
 	return out, nil
 }
 
@@ -444,11 +447,12 @@ func (a *channel) mute(msg Mute) (Done, error) {
 	}
 	ctx, cancel := a.ctx()
 	defer cancel()
-	if err := a.Repo.SetMuted(ctx, msg.P.UserID, a.id, msg.Muted); err != nil {
+	if err := a.Repo.SetNotifyLevel(ctx, msg.P.UserID, a.id, msg.Level); err != nil {
 		return Done{}, err
 	}
+	level := convert.NotifyLevel(msg.Level, a.ch.Kind.Conversation())
 	a.deliver(msg.P.UserID, &pb.Event{Payload: &pb.Event_ChannelMuted{ChannelMuted: &pb.ChannelMuted{
-		ChannelId: a.id.String(), Muted: msg.Muted,
+		ChannelId: a.id.String(), Muted: level == pb.NotifyLevel_NOTIFY_LEVEL_NOTHING, Level: level,
 	}}})
 	return Done{}, nil
 }

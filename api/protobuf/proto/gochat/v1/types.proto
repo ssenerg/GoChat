@@ -51,6 +51,20 @@ enum ChannelType {
   CHANNEL_TYPE_VOICE = 5;
 }
 
+// NotifyLevel is which of a channel's messages notify a person: pushes, and
+// the web's and the apps' notices.
+enum NotifyLevel {
+  // The channel's default: ALL in a direct or group conversation, MENTIONS
+  // in a channel.
+  NOTIFY_LEVEL_UNSPECIFIED = 0;
+  NOTIFY_LEVEL_ALL = 1;
+  // Messages that mention the person, @channel, @all or @here, and replies
+  // in threads they follow.
+  NOTIFY_LEVEL_MENTIONS = 2;
+  // Muted: no notices, and no unread marks.
+  NOTIFY_LEVEL_NOTHING = 3;
+}
+
 message User {
   string id = 1;
   string username = 2;
@@ -151,6 +165,7 @@ message Channel {
   // Unread messages that call out the caller, or every unread one in a
   // direct conversation.
   int32 mention_count = 12;
+  // Set when notify_level is NOTHING.
   bool muted = 13;
   // The others of a group conversation.
   repeated User peers = 14;
@@ -163,6 +178,8 @@ message Channel {
   // The number of the channel's latest update: a client replays what
   // follows it with UpdatesService.GetChannelDifference.
   int64 pts = 18;
+  // The caller's level for the channel, never unspecified.
+  NotifyLevel notify_level = 19;
 }
 
 message ChannelMember {

@@ -19,7 +19,8 @@ type Sidebar struct {
 type sidebarItem struct {
 	id, name, peer string
 	mentions       int
-	muted, direct  bool
+	level          pb.NotifyLevel
+	direct         bool
 	// unread is set when the sidebar marks the channel unread.
 	unread bool
 }
@@ -30,7 +31,7 @@ func NewSidebar(userID string, lists *render.Lists) *Sidebar {
 	for _, list := range [][]*pb.Channel{lists.Channels, lists.DMs} {
 		for _, ch := range list {
 			it := sidebarItem{
-				id: ch.Id, mentions: int(ch.MentionCount), muted: ch.Muted, direct: render.Conversation(ch),
+				id: ch.Id, mentions: int(ch.MentionCount), level: ch.NotifyLevel, direct: render.Conversation(ch),
 				unread: render.Unread(ch) && ch.Id != lists.Active,
 			}
 			if !it.direct || ch.Type == pb.ChannelType_CHANNEL_TYPE_GROUP {

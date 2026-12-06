@@ -66,7 +66,7 @@ var apiCalls = map[string][]string{
 		"ListChannels", "BrowseChannels", "CreateChannel", "GetChannel", "JoinChannel",
 		"LeaveChannel", "AddChannelMember", "RemoveChannelMember", "ListChannelMembers",
 		"OpenDirectChannel", "OpenGroupChannel", "MarkChannelRead", "SetChannelMuted",
-		"ListMutedChannels", "UpdateChannel", "SetChannelPrivacy", "ArchiveChannel", "SetChannelVoice",
+		"ListMutedChannels", "SetChannelNotifyLevel", "UpdateChannel", "SetChannelPrivacy", "ArchiveChannel", "SetChannelVoice",
 		"DeleteConversation",
 	},
 	"gochat.v1.MessageService": {

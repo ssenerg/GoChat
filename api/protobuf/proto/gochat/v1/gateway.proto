@@ -192,9 +192,13 @@ message ChannelUpdated {
   Channel channel = 1;
 }
 
+// ChannelMuted says the caller set a channel's notify level.
 message ChannelMuted {
   string channel_id = 1;
+  // Set when level is NOTHING.
   bool muted = 2;
+  // Never unspecified.
+  NotifyLevel level = 3;
 }
 
 message ReactionsChanged {

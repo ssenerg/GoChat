@@ -22,7 +22,7 @@ func quietSession(t *testing.T) *session {
 		Deps: &Deps{Logger: zap.NewNop(), Cfg: testConfig(), Render: r},
 		out:  newOutbox(1 << 20), user: &pb.User{Id: "me", Username: "me"},
 		channelID: "here", sidebar: map[string]bool{"here": true, "there": true},
-		mentions: map[string]int{}, unread: map[string]bool{}, muted: map[string]bool{},
+		mentions: map[string]int{}, unread: map[string]bool{}, levels: map[string]pb.NotifyLevel{},
 		directs: map[string]bool{}, names: map[string]string{}, peers: map[string]bool{}, peerOf: map[string]string{},
 		saved: map[string]bool{}, blocked: map[string]bool{}, reads: map[string]string{}, presses: map[string]*press{},
 	}
@@ -104,6 +104,45 @@ func TestOtherTeamsConversationsStayThere(t *testing.T) {
 			t.Errorf("%s: notified %v, marked the threads %v", c.name, notify, inbox)
 		}
 		s.out = newOutbox(1 << 20)
+	}
+}
+
+// Levels pick the notices; mention badges count at every level, and the
+// unread mark goes at nothing, as a mute did.
+func TestNotifyLevels(t *testing.T) {
+	s := quietSession(t)
+	s.sidebar["dm"], s.directs["dm"] = true, true
+	cases := []struct {
+		channel, content   string
+		level              pb.NotifyLevel
+		notify, dot, badge bool
+	}{
+		{"there", "hi", 0, false, true, false},
+		{"there", "@me hi", 0, true, false, true},
+		{"there", "@here hi", 0, true, false, true},
+		{"dm", "hi", 0, true, false, true},
+		{"there", "hi", pb.NotifyLevel_NOTIFY_LEVEL_ALL, true, true, false},
+		{"dm", "hi", pb.NotifyLevel_NOTIFY_LEVEL_MENTIONS, false, false, true},
+		{"dm", "@channel hi", pb.NotifyLevel_NOTIFY_LEVEL_MENTIONS, true, false, true},
+		{"there", "@me hi", pb.NotifyLevel_NOTIFY_LEVEL_NOTHING, false, false, true},
+		{"there", "hi", pb.NotifyLevel_NOTIFY_LEVEL_NOTHING, false, false, false},
+	}
+	for _, c := range cases {
+		if c.level != 0 {
+			s.levels[c.channel] = c.level
+		}
+		e := posted("1", c.channel)
+		e.GetMessagePosted().Message.Content = c.content
+		s.event(nil, e)
+		s.out.close(websocket.StatusNormalClosure)
+		f := strings.Join(s.frames(), "\n")
+		s.out = newOutbox(1 << 20)
+		delete(s.unread, c.channel)
+		s.mentions[c.channel] = 0
+		notify, dot, badge := strings.Contains(f, `id="notify"`), strings.Contains(f, `class="dot on"`), strings.Contains(f, `class="mentions"`)
+		if notify != c.notify || dot != c.dot || badge != c.badge {
+			t.Errorf("%s at %v, %q: notified %v, dot %v, badge %v", c.channel, c.level, c.content, notify, dot, badge)
+		}
 	}
 }
 

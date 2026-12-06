@@ -19,9 +19,13 @@ service ChannelService {
   // direct one for one person, a group one for two to seven.
   rpc OpenGroupChannel(OpenGroupChannelRequest) returns (OpenGroupChannelResponse);
   rpc MarkChannelRead(MarkChannelReadRequest) returns (MarkChannelReadResponse);
-  // A muted channel neither notifies nor shows its unread messages.
+  // A muted channel neither notifies nor shows its unread messages: muting
+  // sets its level to NOTHING, unmuting to the channel's default.
   rpc SetChannelMuted(SetChannelMutedRequest) returns (SetChannelMutedResponse);
   rpc ListMutedChannels(ListMutedChannelsRequest) returns (ListMutedChannelsResponse);
+  // Sets which of the channel's messages notify the caller; unspecified is
+  // the channel's default.
+  rpc SetChannelNotifyLevel(SetChannelNotifyLevelRequest) returns (SetChannelNotifyLevelResponse);
   // UpdateChannel renames a channel and sets its purpose.
   rpc UpdateChannel(UpdateChannelRequest) returns (UpdateChannelResponse);
   rpc SetChannelPrivacy(SetChannelPrivacyRequest) returns (SetChannelPrivacyResponse);
@@ -93,8 +97,19 @@ message SetChannelMutedResponse {}
 message ListMutedChannelsRequest {}
 
 message ListMutedChannelsResponse {
+  // The channels at NOTHING.
   repeated string channel_ids = 1;
+  // Every level the caller chose, by channel id. A channel left out is at
+  // its default.
+  map<string, NotifyLevel> levels = 2;
 }
+
+message SetChannelNotifyLevelRequest {
+  string channel_id = 1;
+  NotifyLevel level = 2;
+}
+
+message SetChannelNotifyLevelResponse {}
 
 message ListChannelsRequest {
   // The team's channels the caller belongs to, and every direct channel.

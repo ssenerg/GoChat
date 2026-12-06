@@ -1360,21 +1360,22 @@ func (h *Handler) channelLink(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, safeNext(target), http.StatusSeeOther) //nolint:gosec // safeNext keeps it on this site
 }
 
-func (h *Handler) muteChannel(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) notifyChannel(w http.ResponseWriter, r *http.Request) {
 	_, team, ctx, cancel := h.teamFor(w, r)
 	if team == nil {
 		return
 	}
 	defer cancel()
 	chID := r.PathValue("channel")
-	if !uuidRe.MatchString(chID) {
+	level, ok := pb.NotifyLevel_value[r.PostFormValue("level")]
+	if !uuidRe.MatchString(chID) || !ok || level == 0 {
 		h.notFound(w, r)
 		return
 	}
-	muted := r.PostFormValue("muted") == "1"
-	if _, err := h.client.Channels.SetChannelMuted(ctx, &pb.SetChannelMutedRequest{ChannelId: chID, Muted: muted}); err != nil {
+	req := &pb.SetChannelNotifyLevelRequest{ChannelId: chID, Level: pb.NotifyLevel(level)}
+	if _, err := h.client.Channels.SetChannelNotifyLevel(ctx, req); err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	h.fragment(w, r, http.StatusOK, "mute-button", map[string]any{"Team": team.Name, "Channel": chID, "Muted": muted})
+	h.fragment(w, r, http.StatusOK, "notify-menu", map[string]any{"Team": team.Name, "Channel": chID, "Level": req.Level.String()})
 }

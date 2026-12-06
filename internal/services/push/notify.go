@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -53,10 +54,10 @@ type fanOut struct {
 
 func newFanOut() *fanOut { return &fanOut{slots: make(chan struct{}, sends)} }
 
-// posted pushes a message to whom it calls for, as the apps' notices do:
-// the others of a conversation, the people of a reply's thread and those
-// it mentions. Only people with no connection open get it; @here calls for
-// those online, so it pushes to no one.
+// posted pushes a message as the apps' notices do, by each person's notify
+// level: at mentions, to the people of a reply's thread and those it
+// mentions; at all, to every member too. Only people with no connection
+// open get it; @here calls for those online, so it pushes to no one.
 func (w *worker) posted(msg Posted) {
 	// Each step has its own deadline, so a slow one costs the next none.
 	targets := w.targets(msg)
@@ -64,7 +65,7 @@ func (w *worker) posted(msg Posted) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), w.Cfg.OpTimeout)
-	away, err := actors.Ask[[]string](ctx, w.Engine, w.Hub, hub.Disconnected{UserIDs: targets})
+	away, err := actors.Ask[[]string](ctx, w.Engine, w.Hub, hub.Disconnected{UserIDs: slices.Sorted(maps.Keys(targets))})
 	cancel()
 	if err != nil {
 		w.Logger.Warn("failed to find who to push to", zap.Error(err))
@@ -95,52 +96,57 @@ func (w *worker) posted(msg Posted) {
 			f.slots <- struct{}{}
 			each.Go(func() {
 				defer func() { <-f.slots }()
-				w.reach(userID, channelID, n)
+				w.reach(userID, channelID, n, msg.Conversation, targets[raw])
 			})
 		}
 		each.Wait()
 	}()
 }
 
-// targets are the people msg calls for, the author left out.
-func (w *worker) targets(msg Posted) []string {
+// targets are the people msg may push to, the author left out: true for
+// those it calls for, false for those only at all.
+func (w *worker) targets(msg Posted) map[string]bool {
 	m := msg.Message
 	author := m.GetAuthor().GetId()
 	set := map[string]bool{}
-	add := func(id string) {
+	add := func(id string, called bool) {
 		if _, ok := msg.Members[id]; ok && id != author {
-			set[id] = true
+			set[id] = set[id] || called
 		}
 	}
 	found := mention.Parse(m.GetContent())
 	if msg.Conversation || found.Channel {
 		for id := range msg.Members {
-			add(id)
+			add(id, found.Channel)
 		}
 	}
 	if m.GetRootId() != "" {
 		for _, id := range msg.Participants {
-			add(id)
+			add(id, true)
 		}
 	}
-	if len(found.Usernames) > 0 {
-		ctx, cancel := context.WithTimeout(context.Background(), w.Cfg.OpTimeout)
-		defer cancel()
-		for _, name := range found.Usernames {
-			id, err := w.Repo.GetUserIDByUsername(ctx, name)
-			if err == nil {
-				add(id.String())
-			} else if !ierrors.Is(err, ierrors.CodeNotFound) {
-				w.Logger.Warn("failed to find a mentioned person", zap.Error(err))
-			}
+	ctx, cancel := context.WithTimeout(context.Background(), w.Cfg.OpTimeout)
+	defer cancel()
+	for _, name := range found.Usernames {
+		id, err := w.Repo.GetUserIDByUsername(ctx, name)
+		if err == nil {
+			add(id.String(), true)
+		} else if !ierrors.Is(err, ierrors.CodeNotFound) {
+			w.Logger.Warn("failed to find a mentioned person", zap.Error(err))
 		}
 	}
-	out := make([]string, 0, len(set))
-	for id := range set {
-		out = append(out, id)
+	// A conversation's members are all in; a channel's who chose all are
+	// listed apart, so its other messages read no one's level.
+	if channelID, ok := ids.Parse(m.GetChannelId()); ok && !msg.Conversation && !found.Channel {
+		all, err := w.Repo.ListNotifyAll(ctx, channelID)
+		if err != nil {
+			w.Logger.Warn("failed to list who hears of every message", zap.Error(err))
+		}
+		for _, id := range all {
+			add(id.String(), false)
+		}
 	}
-	slices.Sort(out)
-	return out
+	return set
 }
 
 // unblocked leaves out those of userIDs who blocked author. Unread blocks
@@ -172,9 +178,10 @@ func (w *worker) unblocked(author string, userIDs []string) []string {
 	return out
 }
 
-// reach pushes n to userID's devices, unless the channel is muted or they
-// do not want to be disturbed.
-func (w *worker) reach(userID, channelID gocql.UUID, n *Notice) {
+// reach pushes n to userID's devices, unless their notify level leaves it
+// out or they do not want to be disturbed. called is set when n calls for
+// them.
+func (w *worker) reach(userID, channelID gocql.UUID, n *Notice, conversation, called bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), w.Cfg.OpTimeout)
 	defer cancel()
 	devices, err := w.Repo.ListPushDevices(ctx, userID)
@@ -185,9 +192,17 @@ func (w *worker) reach(userID, channelID gocql.UUID, n *Notice) {
 	if len(devices) == 0 {
 		return
 	}
-	muted, err := w.Repo.IsMuted(ctx, userID, channelID)
-	if err != nil || muted {
+	level, err := w.Repo.NotifyLevel(ctx, userID, channelID)
+	if err != nil {
 		return
+	}
+	switch level.Or(conversation) {
+	case models.NotifyNothing:
+		return
+	case models.NotifyMentions:
+		if !called {
+			return
+		}
 	}
 	u, err := w.Users.Get(ctx, userID)
 	if err != nil || u.Deactivated || disturbing(u, time.Now()) {

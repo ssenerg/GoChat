@@ -46,6 +46,28 @@ func (k ChannelKind) Conversation() bool {
 	return k == ChannelDirect || k == ChannelGroup
 }
 
+// NotifyLevel is which of a channel's messages notify a person. Empty is
+// the channel's default.
+type NotifyLevel string
+
+const (
+	NotifyAll      NotifyLevel = "all"
+	NotifyMentions NotifyLevel = "mentions"
+	NotifyNothing  NotifyLevel = "nothing"
+)
+
+// Or is l, or when unset the default: every message of a conversation,
+// mentions in a channel.
+func (l NotifyLevel) Or(conversation bool) NotifyLevel {
+	switch {
+	case l != "":
+		return l
+	case conversation:
+		return NotifyAll
+	}
+	return NotifyMentions
+}
+
 type User struct {
 	ID           gocql.UUID `db:"id"`
 	Username     string     `db:"username"`

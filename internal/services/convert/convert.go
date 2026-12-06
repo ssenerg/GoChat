@@ -69,6 +69,34 @@ func ChannelRole(r models.ChannelRole) pb.ChannelRole {
 	}
 }
 
+// NotifyLevel is l, or the channel's default when unset.
+func NotifyLevel(l models.NotifyLevel, conversation bool) pb.NotifyLevel {
+	switch l.Or(conversation) {
+	case models.NotifyAll:
+		return pb.NotifyLevel_NOTIFY_LEVEL_ALL
+	case models.NotifyNothing:
+		return pb.NotifyLevel_NOTIFY_LEVEL_NOTHING
+	default:
+		return pb.NotifyLevel_NOTIFY_LEVEL_MENTIONS
+	}
+}
+
+// NotifyLevelFrom is l, empty for unspecified.
+func NotifyLevelFrom(l pb.NotifyLevel) (models.NotifyLevel, bool) {
+	switch l {
+	case pb.NotifyLevel_NOTIFY_LEVEL_UNSPECIFIED:
+		return "", true
+	case pb.NotifyLevel_NOTIFY_LEVEL_ALL:
+		return models.NotifyAll, true
+	case pb.NotifyLevel_NOTIFY_LEVEL_MENTIONS:
+		return models.NotifyMentions, true
+	case pb.NotifyLevel_NOTIFY_LEVEL_NOTHING:
+		return models.NotifyNothing, true
+	default:
+		return "", false
+	}
+}
+
 func ChannelType(k models.ChannelKind) pb.ChannelType {
 	switch k {
 	case models.ChannelPublic:

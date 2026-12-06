@@ -32,7 +32,8 @@ type Repo interface {
 
 	GetSession(ctx context.Context, hash []byte) (*models.Session, error)
 	GetUserIDByUsername(ctx context.Context, username string) (gocql.UUID, error)
-	IsMuted(ctx context.Context, userID, channelID gocql.UUID) (bool, error)
+	NotifyLevel(ctx context.Context, userID, channelID gocql.UUID) (models.NotifyLevel, error)
+	ListNotifyAll(ctx context.Context, channelID gocql.UUID) ([]gocql.UUID, error)
 }
 
 type Deps struct {

@@ -29,7 +29,7 @@
   <div class="channel-actions">
     <button class="icon-btn" hx-get="/t/{{.Team.Name}}/search" hx-target="#thread" aria-label="Search messages" title="Search (Ctrl+Shift+F)">{{icon "search"}}</button>
     {{if .Member}}{{template "pins-button" (dict "Team" .Team.Name "Channel" .Channel.Id "Count" .Channel.PinnedCount)}}{{end}}
-    {{if .Member}}{{template "mute-button" (dict "Team" .Team.Name "Channel" .Channel.Id "Muted" .Channel.Muted)}}{{end}}
+    {{if .Member}}{{template "notify-menu" (dict "Team" .Team.Name "Channel" .Channel.Id "Level" .Channel.NotifyLevel.String)}}{{end}}
     {{if and .Manage (not .Archived)}}<button class="icon-btn" hx-get="/t/{{.Team.Name}}/ch/{{.Channel.Id}}/settings" hx-target="#modal" aria-label="Channel settings" title="Channel settings">{{icon "settings"}}</button>{{end}}
     {{if and .Member (isDirect .Channel)}}<button class="icon-btn" hx-get="/t/{{.Team.Name}}/ch/{{.Channel.Id}}/delete" hx-target="#modal" aria-label="Delete conversation" title="Delete conversation">{{icon "trash"}}</button>{{end}}
     {{if and .Member (not (isDirect .Channel))}}
@@ -185,7 +185,17 @@
 
 {{define "thread-closed"}}<aside id="thread" class="thread-pane" aria-label="Thread" hx-swap-oob="outerHTML"></aside>{{end}}
 
-{{define "mute-button"}}<button id="mute-toggle" class="icon-btn{{if .Muted}} on{{end}}" type="button" hx-post="/t/{{.Team}}/ch/{{.Channel}}/mute" hx-vals='{"muted": "{{if .Muted}}0{{else}}1{{end}}"}' hx-swap="outerHTML" aria-pressed="{{if .Muted}}true{{else}}false{{end}}" aria-label="{{if .Muted}}Unmute channel{{else}}Mute channel{{end}}" title="{{if .Muted}}Muted: no notifications. Click to unmute{{else}}Mute channel{{end}}">{{if .Muted}}{{icon "bell-off"}}{{else}}{{icon "bell"}}{{end}}</button>{{end}}
+{{define "notify-menu"}}{{$label := "Mentions only"}}{{if eq .Level "NOTIFY_LEVEL_ALL"}}{{$label = "All messages"}}{{else if eq .Level "NOTIFY_LEVEL_NOTHING"}}{{$label = "Nothing: muted"}}{{end}}
+<details class="menu" id="notify-menu">
+  <summary class="icon-btn{{if eq .Level "NOTIFY_LEVEL_NOTHING"}} on{{end}}" aria-label="Notifications: {{$label}}" title="Notifications: {{$label}}">{{if eq .Level "NOTIFY_LEVEL_NOTHING"}}{{icon "bell-off"}}{{else}}{{icon "bell"}}{{end}}</summary>
+  <div class="menu-items" role="group" aria-label="Notify me of">
+    {{template "notify-option" (dict "Menu" . "Value" "NOTIFY_LEVEL_ALL" "Label" "All messages")}}
+    {{template "notify-option" (dict "Menu" . "Value" "NOTIFY_LEVEL_MENTIONS" "Label" "Mentions and followed threads")}}
+    {{template "notify-option" (dict "Menu" . "Value" "NOTIFY_LEVEL_NOTHING" "Label" "Nothing, and no unread marks")}}
+  </div>
+</details>{{end}}
+
+{{define "notify-option"}}<button type="button" hx-post="/t/{{.Menu.Team}}/ch/{{.Menu.Channel}}/notify" hx-vals='{"level": "{{.Value}}"}' hx-target="#notify-menu" hx-swap="outerHTML" aria-pressed="{{if eq .Menu.Level .Value}}true{{else}}false{{end}}"><span>{{.Label}}</span>{{if eq .Menu.Level .Value}}{{icon "check"}}{{end}}</button>{{end}}
 
 {{define "notify"}}<div id="notify" hidden hx-swap-oob="outerHTML" data-title="{{.Notice.Title}}" data-body="{{.Notice.Body}}" data-url="{{.Notice.URL}}" data-tag="{{.Notice.Tag}}" data-channel="{{.Channel}}" data-root="{{.Root}}"></div>{{end}}
 
