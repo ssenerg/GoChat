@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +60,22 @@ func postHook(t *testing.T, token, body string) (*http.Response, botReply) {
 		t.Fatalf("hook: %d %q", res.StatusCode, out)
 	}
 	return res, r
+}
+
+// postHookPatiently posts as postHook does, waiting out the hook's rate
+// limit, which is checked before the token.
+func postHookPatiently(t *testing.T, token, body string) (*http.Response, botReply) {
+	t.Helper()
+	for range 5 {
+		res, r := postHook(t, token, body)
+		if res.StatusCode != http.StatusTooManyRequests {
+			return res, r
+		}
+		wait, _ := strconv.Atoi(res.Header.Get("Retry-After"))
+		time.Sleep(time.Duration(max(wait, 1)) * time.Second)
+	}
+	t.Fatal("the hook stayed limited")
+	return nil, botReply{}
 }
 
 // botNext waits for the bot's next update that matches.
@@ -462,7 +479,7 @@ func testBots(t *testing.T, admin *client, adminWS *socket, teamID, town string,
 		if um == nil {
 			t.Fatalf("the reset showed no URL: %s", page)
 		}
-		if res, _ := postHook(t, hook, `{"text": "old"}`); res.StatusCode != http.StatusNotFound {
+		if res, _ := postHookPatiently(t, hook, `{"text": "old"}`); res.StatusCode != http.StatusNotFound {
 			t.Fatalf("the old URL: %d", res.StatusCode)
 		}
 		hook = um[1]
@@ -474,7 +491,7 @@ func testBots(t *testing.T, admin *client, adminWS *socket, teamID, town string,
 		if _, page := admin.hx(hooks+"/"+hookID+"/delete", url.Values{}); !strings.Contains(page, "was deleted") {
 			t.Fatalf("delete: %s", page)
 		}
-		if res, _ := postHook(t, hook, `{"text": "deleted"}`); res.StatusCode != http.StatusNotFound {
+		if res, _ := postHookPatiently(t, hook, `{"text": "deleted"}`); res.StatusCode != http.StatusNotFound {
 			t.Fatalf("a deleted webhook: %d", res.StatusCode)
 		}
 	})
