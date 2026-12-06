@@ -603,7 +603,7 @@ func TestEndToEnd(t *testing.T) {
 		}
 	})
 
-	run("notifications follow mentions, replies and mutes", func(t *testing.T) {
+	run("notifications follow mentions, replies and levels", func(t *testing.T) {
 		_, page := bob.get("/t/" + teamName + "/ch/" + town)
 		offTopic := offTopicRe.FindStringSubmatch(page)[1]
 		adminWS.send(map[string]string{"op": "post", "channel_id": offTopic, "content": "a word, @" + bobName})
@@ -619,8 +619,21 @@ func TestEndToEnd(t *testing.T) {
 			t.Fatalf("reply notice: %s", f)
 		}
 
-		if res, body := bob.hx("/t/"+teamName+"/ch/"+offTopic+"/mute", url.Values{"muted": {"1"}}); res.StatusCode != http.StatusOK || !strings.Contains(body, `aria-pressed="true"`) {
-			t.Fatalf("mute: %d %s", res.StatusCode, body)
+		level := func(l string) string {
+			t.Helper()
+			res, body := bob.hx("/t/"+teamName+"/ch/"+offTopic+"/notify", url.Values{"level": {l}})
+			if res.StatusCode != http.StatusOK {
+				t.Fatalf("level %s: %d %s", l, res.StatusCode, body)
+			}
+			return body
+		}
+		if body := level("NOTIFY_LEVEL_ALL"); !strings.Contains(body, "Notifications: All messages") {
+			t.Fatalf("all: %s", body)
+		}
+		adminWS.send(map[string]string{"op": "post", "channel_id": offTopic, "content": "plain chatter"})
+		bobWS.expect(5*time.Second, `id="notify"`, "plain chatter")
+		if body := level("NOTIFY_LEVEL_NOTHING"); !strings.Contains(body, "Notifications: Nothing") {
+			t.Fatalf("nothing: %s", body)
 		}
 		bobWS.expect(5*time.Second, `id="channel-lists"`, "sb-link muted")
 		adminWS.send(map[string]string{"op": "post", "channel_id": offTopic, "content": "again, @" + bobName})
@@ -628,7 +641,7 @@ func TestEndToEnd(t *testing.T) {
 		if strings.Contains(frames, `id="notify"`) || !strings.Contains(frames, `id="unread-`+offTopic+`" class="mentions"`) {
 			t.Fatalf("a muted channel notified, or did not count the mention: %s", frames)
 		}
-		bob.hx("/t/"+teamName+"/ch/"+offTopic+"/mute", url.Values{"muted": {"0"}})
+		level("NOTIFY_LEVEL_MENTIONS")
 
 		res, _ := bob.get("/c/" + offTopic + "?thread=" + root)
 		if loc := res.Header.Get("Location"); res.StatusCode != http.StatusSeeOther || loc != "/t/"+teamName+"/ch/"+offTopic+"?thread="+root {
@@ -1379,7 +1392,7 @@ func TestEndToEnd(t *testing.T) {
 		if m == nil || m[1] == admin.cookie("gochat_csrf") {
 			t.Fatalf("the page carries its token bare: %v", m)
 		}
-		req, _ := http.NewRequest(http.MethodPost, baseURL+"/t/"+teamName+"/ch/"+town+"/mute", strings.NewReader("muted=0"))
+		req, _ := http.NewRequest(http.MethodPost, baseURL+"/t/"+teamName+"/ch/"+town+"/notify", strings.NewReader("level=NOTIFY_LEVEL_MENTIONS"))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("Origin", baseURL)
 		req.Header.Set("HX-Request", "true")
