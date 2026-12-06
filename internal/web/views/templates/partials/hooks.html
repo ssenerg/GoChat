@@ -1,0 +1,34 @@
+{{define "hooks"}}
+<section class="setting" id="hooks">
+  <h3 class="subhead">Incoming webhooks</h3>
+  <p class="muted">A secret URL that CI, monitoring and other programs post to, to write here as a bot of yours.</p>
+  {{with .Error}}<p class="alert" role="alert">{{.}}</p>{{end}}
+  {{with .Status}}<p class="status ok" role="status">{{.}}</p>{{end}}
+  {{with .URL}}
+  <div class="token-once" role="status">
+    <p><strong>The URL of {{if .Bot}}{{.Bot}}{{else}}the webhook{{end}}</strong>, shown only now. Whoever holds it posts here: keep it secret.</p>
+    <p class="secret"><code>{{.Value}}</code> <button class="btn sm" type="button" data-copy="{{.Value}}">Copy</button></p>
+  </div>
+  {{end}}
+  <ul class="list bots">
+    {{range .List}}
+    <li>
+      <div class="person">{{template "avatar" (dict "User" .Bot "Size" "sm")}}<span><strong>{{name .Bot}}</strong> <span class="badge bot">Bot</span> <small class="muted">by {{name .Owner}}</small></span></div>
+      {{if eq .Owner.Id $.MeID}}
+      <div class="row">
+        <button class="btn sm" hx-post="/t/{{$.Team.Name}}/ch/{{$.Channel}}/hooks/{{.Bot.Id}}/token" hx-target="#hooks" hx-swap="outerHTML" hx-confirm="Reset the URL of {{name .Bot}}? The old one stops working at once.">Reset URL</button>
+        <button class="btn sm danger" hx-post="/t/{{$.Team.Name}}/ch/{{$.Channel}}/hooks/{{.Bot.Id}}/delete" hx-target="#hooks" hx-swap="outerHTML" hx-confirm="Delete {{name .Bot}}? Its messages stay.">Delete</button>
+      </div>
+      {{end}}
+    </li>
+    {{else}}
+    <li class="muted">No webhook posts here yet.</li>
+    {{end}}
+  </ul>
+  <form hx-post="/t/{{.Team.Name}}/ch/{{.Channel}}/hooks" hx-encoding="multipart/form-data" hx-target="#hooks" hx-swap="outerHTML" class="stack">
+    <label>Name<input name="name" required maxlength="64" placeholder="CI" autocomplete="off"></label>
+    <label>Picture, optional<input type="file" name="photo" accept="image/jpeg,image/png,image/gif,image/webp"></label>
+    <div class="row"><button class="btn primary" type="submit">Create webhook</button></div>
+  </form>
+</section>
+{{end}}

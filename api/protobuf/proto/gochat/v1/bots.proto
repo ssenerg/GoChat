@@ -15,8 +15,8 @@ service BotService {
   // ListBots lists the caller's bots.
   rpc ListBots(ListBotsRequest) returns (ListBotsResponse);
   rpc UpdateBot(UpdateBotRequest) returns (UpdateBotResponse);
-  // ResetBotToken replaces a bot's token: the old one stops working at
-  // once, and the bot's sockets close.
+  // ResetBotToken replaces a bot's token, or an incoming webhook's: the
+  // old one stops working at once, and the bot's sockets close.
   rpc ResetBotToken(ResetBotTokenRequest) returns (ResetBotTokenResponse);
   // DeleteBot turns a bot off for good; its messages stay.
   rpc DeleteBot(DeleteBotRequest) returns (DeleteBotResponse);
@@ -26,6 +26,16 @@ service BotService {
   // ListChannelCommands lists the commands of the bots in a channel, for
   // the composer to suggest.
   rpc ListChannelCommands(ListChannelCommandsRequest) returns (ListChannelCommandsResponse);
+  // CreateHook makes an incoming webhook: a bot of the caller's, added to
+  // the channel and its team, that only posts there. It answers the
+  // hook's token, shown once: a POST to /hooks/<token> posts. ResetBotToken
+  // and DeleteBot reset and delete it.
+  rpc CreateHook(CreateHookRequest) returns (CreateHookResponse);
+  // ListHooks lists a channel's incoming webhooks to a member.
+  rpc ListHooks(ListHooksRequest) returns (ListHooksResponse);
+  // PostHook posts text as an incoming webhook's bot, in its channel. The
+  // token is the only credential: no session is needed.
+  rpc PostHook(PostHookRequest) returns (PostHookResponse);
 
   // The calls bots make about themselves.
   rpc SetCommands(SetCommandsRequest) returns (SetCommandsResponse);
@@ -60,6 +70,8 @@ message Bot {
   google.protobuf.Timestamp created_at = 5;
   // The webhook's address, empty when the bot asks for its updates.
   string webhook_url = 6;
+  // Set for an incoming webhook's bot: the channel it posts to.
+  string hook_channel_id = 7;
 }
 
 // BotCommand is a command a bot offers, typed as /name.
@@ -185,3 +197,46 @@ message GetWebhookInfoResponse {
   string last_error = 4;
   google.protobuf.Timestamp last_error_at = 5;
 }
+
+// Hook is an incoming webhook.
+message Hook {
+  // The bot it posts as.
+  User bot = 1;
+  string channel_id = 2;
+  // Who made it, and alone resets and deletes it.
+  User owner = 3;
+  google.protobuf.Timestamp created_at = 4;
+}
+
+message CreateHookRequest {
+  string channel_id = 1;
+  // The bot's display name.
+  string name = 2;
+  // The bot's photo, processed as SetPhoto takes it; empty for none.
+  bytes photo = 3;
+}
+
+message CreateHookResponse {
+  Hook hook = 1;
+  // Shown once: only its hash is stored.
+  string token = 2;
+}
+
+message ListHooksRequest {
+  string channel_id = 1;
+}
+
+message ListHooksResponse {
+  repeated Hook hooks = 1;
+}
+
+message PostHookRequest {
+  string token = 1;
+  string text = 2;
+  // Shown as the message's author in place of the bot's name.
+  string username = 3;
+  // Link buttons only: nothing would answer a press.
+  Markup markup = 4;
+}
+
+message PostHookResponse {}

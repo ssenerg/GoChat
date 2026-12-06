@@ -114,7 +114,9 @@ type Bot struct {
 	Commands  []*BotCommand          `protobuf:"bytes,4,rep,name=commands,proto3" json:"commands,omitempty"`
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	// The webhook's address, empty when the bot asks for its updates.
-	WebhookUrl    string `protobuf:"bytes,6,opt,name=webhook_url,json=webhookUrl,proto3" json:"webhook_url,omitempty"`
+	WebhookUrl string `protobuf:"bytes,6,opt,name=webhook_url,json=webhookUrl,proto3" json:"webhook_url,omitempty"`
+	// Set for an incoming webhook's bot: the channel it posts to.
+	HookChannelId string `protobuf:"bytes,7,opt,name=hook_channel_id,json=hookChannelId,proto3" json:"hook_channel_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -187,6 +189,13 @@ func (x *Bot) GetCreatedAt() *timestamppb.Timestamp {
 func (x *Bot) GetWebhookUrl() string {
 	if x != nil {
 		return x.WebhookUrl
+	}
+	return ""
+}
+
+func (x *Bot) GetHookChannelId() string {
+	if x != nil {
+		return x.HookChannelId
 	}
 	return ""
 }
@@ -1487,6 +1496,386 @@ func (x *GetWebhookInfoResponse) GetLastErrorAt() *timestamppb.Timestamp {
 	return nil
 }
 
+// Hook is an incoming webhook.
+type Hook struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The bot it posts as.
+	Bot       *User  `protobuf:"bytes,1,opt,name=bot,proto3" json:"bot,omitempty"`
+	ChannelId string `protobuf:"bytes,2,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
+	// Who made it, and alone resets and deletes it.
+	Owner         *User                  `protobuf:"bytes,3,opt,name=owner,proto3" json:"owner,omitempty"`
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Hook) Reset() {
+	*x = Hook{}
+	mi := &file_gochat_v1_bots_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Hook) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Hook) ProtoMessage() {}
+
+func (x *Hook) ProtoReflect() protoreflect.Message {
+	mi := &file_gochat_v1_bots_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Hook.ProtoReflect.Descriptor instead.
+func (*Hook) Descriptor() ([]byte, []int) {
+	return file_gochat_v1_bots_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *Hook) GetBot() *User {
+	if x != nil {
+		return x.Bot
+	}
+	return nil
+}
+
+func (x *Hook) GetChannelId() string {
+	if x != nil {
+		return x.ChannelId
+	}
+	return ""
+}
+
+func (x *Hook) GetOwner() *User {
+	if x != nil {
+		return x.Owner
+	}
+	return nil
+}
+
+func (x *Hook) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+type CreateHookRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	ChannelId string                 `protobuf:"bytes,1,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
+	// The bot's display name.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// The bot's photo, processed as SetPhoto takes it; empty for none.
+	Photo         []byte `protobuf:"bytes,3,opt,name=photo,proto3" json:"photo,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateHookRequest) Reset() {
+	*x = CreateHookRequest{}
+	mi := &file_gochat_v1_bots_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateHookRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateHookRequest) ProtoMessage() {}
+
+func (x *CreateHookRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_gochat_v1_bots_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateHookRequest.ProtoReflect.Descriptor instead.
+func (*CreateHookRequest) Descriptor() ([]byte, []int) {
+	return file_gochat_v1_bots_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *CreateHookRequest) GetChannelId() string {
+	if x != nil {
+		return x.ChannelId
+	}
+	return ""
+}
+
+func (x *CreateHookRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CreateHookRequest) GetPhoto() []byte {
+	if x != nil {
+		return x.Photo
+	}
+	return nil
+}
+
+type CreateHookResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Hook  *Hook                  `protobuf:"bytes,1,opt,name=hook,proto3" json:"hook,omitempty"`
+	// Shown once: only its hash is stored.
+	Token         string `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateHookResponse) Reset() {
+	*x = CreateHookResponse{}
+	mi := &file_gochat_v1_bots_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateHookResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateHookResponse) ProtoMessage() {}
+
+func (x *CreateHookResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_gochat_v1_bots_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateHookResponse.ProtoReflect.Descriptor instead.
+func (*CreateHookResponse) Descriptor() ([]byte, []int) {
+	return file_gochat_v1_bots_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *CreateHookResponse) GetHook() *Hook {
+	if x != nil {
+		return x.Hook
+	}
+	return nil
+}
+
+func (x *CreateHookResponse) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+type ListHooksRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ChannelId     string                 `protobuf:"bytes,1,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListHooksRequest) Reset() {
+	*x = ListHooksRequest{}
+	mi := &file_gochat_v1_bots_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListHooksRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListHooksRequest) ProtoMessage() {}
+
+func (x *ListHooksRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_gochat_v1_bots_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListHooksRequest.ProtoReflect.Descriptor instead.
+func (*ListHooksRequest) Descriptor() ([]byte, []int) {
+	return file_gochat_v1_bots_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *ListHooksRequest) GetChannelId() string {
+	if x != nil {
+		return x.ChannelId
+	}
+	return ""
+}
+
+type ListHooksResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Hooks         []*Hook                `protobuf:"bytes,1,rep,name=hooks,proto3" json:"hooks,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListHooksResponse) Reset() {
+	*x = ListHooksResponse{}
+	mi := &file_gochat_v1_bots_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListHooksResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListHooksResponse) ProtoMessage() {}
+
+func (x *ListHooksResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_gochat_v1_bots_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListHooksResponse.ProtoReflect.Descriptor instead.
+func (*ListHooksResponse) Descriptor() ([]byte, []int) {
+	return file_gochat_v1_bots_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *ListHooksResponse) GetHooks() []*Hook {
+	if x != nil {
+		return x.Hooks
+	}
+	return nil
+}
+
+type PostHookRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Token string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	Text  string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	// Shown as the message's author in place of the bot's name.
+	Username string `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
+	// Link buttons only: nothing would answer a press.
+	Markup        *Markup `protobuf:"bytes,4,opt,name=markup,proto3" json:"markup,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PostHookRequest) Reset() {
+	*x = PostHookRequest{}
+	mi := &file_gochat_v1_bots_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PostHookRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PostHookRequest) ProtoMessage() {}
+
+func (x *PostHookRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_gochat_v1_bots_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PostHookRequest.ProtoReflect.Descriptor instead.
+func (*PostHookRequest) Descriptor() ([]byte, []int) {
+	return file_gochat_v1_bots_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *PostHookRequest) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *PostHookRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *PostHookRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *PostHookRequest) GetMarkup() *Markup {
+	if x != nil {
+		return x.Markup
+	}
+	return nil
+}
+
+type PostHookResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PostHookResponse) Reset() {
+	*x = PostHookResponse{}
+	mi := &file_gochat_v1_bots_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PostHookResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PostHookResponse) ProtoMessage() {}
+
+func (x *PostHookResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_gochat_v1_bots_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PostHookResponse.ProtoReflect.Descriptor instead.
+func (*PostHookResponse) Descriptor() ([]byte, []int) {
+	return file_gochat_v1_bots_proto_rawDescGZIP(), []int{37}
+}
+
 var File_gochat_v1_bots_proto protoreflect.FileDescriptor
 
 const file_gochat_v1_bots_proto_rawDesc = "" +
@@ -1494,7 +1883,7 @@ const file_gochat_v1_bots_proto_rawDesc = "" +
 	"\x14gochat/v1/bots.proto\x12\tgochat.v1\x1a\x15gochat/v1/types.proto\x1a\x1fgoogle/protobuf/timestamp.proto\")\n" +
 	"\x15ConfirmUpdatesRequest\x12\x10\n" +
 	"\x03pts\x18\x01 \x01(\x03R\x03pts\"\x18\n" +
-	"\x16ConfirmUpdatesResponse\"\xf6\x01\n" +
+	"\x16ConfirmUpdatesResponse\"\x9e\x02\n" +
 	"\x03Bot\x12#\n" +
 	"\x04user\x18\x01 \x01(\v2\x0f.gochat.v1.UserR\x04user\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x19\n" +
@@ -1503,7 +1892,8 @@ const file_gochat_v1_bots_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x1f\n" +
 	"\vwebhook_url\x18\x06 \x01(\tR\n" +
-	"webhookUrl\"B\n" +
+	"webhookUrl\x12&\n" +
+	"\x0fhook_channel_id\x18\a \x01(\tR\rhookChannelId\"B\n" +
 	"\n" +
 	"BotCommand\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
@@ -1568,7 +1958,34 @@ const file_gochat_v1_bots_proto_rawDesc = "" +
 	"\apending\x18\x03 \x01(\x03R\apending\x12\x1d\n" +
 	"\n" +
 	"last_error\x18\x04 \x01(\tR\tlastError\x12>\n" +
-	"\rlast_error_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\vlastErrorAt2\xf4\b\n" +
+	"\rlast_error_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\vlastErrorAt\"\xaa\x01\n" +
+	"\x04Hook\x12!\n" +
+	"\x03bot\x18\x01 \x01(\v2\x0f.gochat.v1.UserR\x03bot\x12\x1d\n" +
+	"\n" +
+	"channel_id\x18\x02 \x01(\tR\tchannelId\x12%\n" +
+	"\x05owner\x18\x03 \x01(\v2\x0f.gochat.v1.UserR\x05owner\x129\n" +
+	"\n" +
+	"created_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\\\n" +
+	"\x11CreateHookRequest\x12\x1d\n" +
+	"\n" +
+	"channel_id\x18\x01 \x01(\tR\tchannelId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
+	"\x05photo\x18\x03 \x01(\fR\x05photo\"O\n" +
+	"\x12CreateHookResponse\x12#\n" +
+	"\x04hook\x18\x01 \x01(\v2\x0f.gochat.v1.HookR\x04hook\x12\x14\n" +
+	"\x05token\x18\x02 \x01(\tR\x05token\"1\n" +
+	"\x10ListHooksRequest\x12\x1d\n" +
+	"\n" +
+	"channel_id\x18\x01 \x01(\tR\tchannelId\":\n" +
+	"\x11ListHooksResponse\x12%\n" +
+	"\x05hooks\x18\x01 \x03(\v2\x0f.gochat.v1.HookR\x05hooks\"\x82\x01\n" +
+	"\x0fPostHookRequest\x12\x14\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1a\n" +
+	"\busername\x18\x03 \x01(\tR\busername\x12)\n" +
+	"\x06markup\x18\x04 \x01(\v2\x11.gochat.v1.MarkupR\x06markup\"\x12\n" +
+	"\x10PostHookResponse2\xcc\n" +
+	"\n" +
 	"\n" +
 	"BotService\x12F\n" +
 	"\tCreateBot\x12\x1b.gochat.v1.CreateBotRequest\x1a\x1c.gochat.v1.CreateBotResponse\x12C\n" +
@@ -1577,7 +1994,11 @@ const file_gochat_v1_bots_proto_rawDesc = "" +
 	"\rResetBotToken\x12\x1f.gochat.v1.ResetBotTokenRequest\x1a .gochat.v1.ResetBotTokenResponse\x12F\n" +
 	"\tDeleteBot\x12\x1b.gochat.v1.DeleteBotRequest\x1a\x1c.gochat.v1.DeleteBotResponse\x12O\n" +
 	"\fAddBotToTeam\x12\x1e.gochat.v1.AddBotToTeamRequest\x1a\x1f.gochat.v1.AddBotToTeamResponse\x12d\n" +
-	"\x13ListChannelCommands\x12%.gochat.v1.ListChannelCommandsRequest\x1a&.gochat.v1.ListChannelCommandsResponse\x12L\n" +
+	"\x13ListChannelCommands\x12%.gochat.v1.ListChannelCommandsRequest\x1a&.gochat.v1.ListChannelCommandsResponse\x12I\n" +
+	"\n" +
+	"CreateHook\x12\x1c.gochat.v1.CreateHookRequest\x1a\x1d.gochat.v1.CreateHookResponse\x12F\n" +
+	"\tListHooks\x12\x1b.gochat.v1.ListHooksRequest\x1a\x1c.gochat.v1.ListHooksResponse\x12C\n" +
+	"\bPostHook\x12\x1a.gochat.v1.PostHookRequest\x1a\x1b.gochat.v1.PostHookResponse\x12L\n" +
 	"\vSetCommands\x12\x1d.gochat.v1.SetCommandsRequest\x1a\x1e.gochat.v1.SetCommandsResponse\x12L\n" +
 	"\vGetCommands\x12\x1d.gochat.v1.GetCommandsRequest\x1a\x1e.gochat.v1.GetCommandsResponse\x12U\n" +
 	"\x0eAnswerCallback\x12 .gochat.v1.AnswerCallbackRequest\x1a!.gochat.v1.AnswerCallbackResponse\x12I\n" +
@@ -1601,7 +2022,7 @@ func file_gochat_v1_bots_proto_rawDescGZIP() []byte {
 	return file_gochat_v1_bots_proto_rawDescData
 }
 
-var file_gochat_v1_bots_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_gochat_v1_bots_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_gochat_v1_bots_proto_goTypes = []any{
 	(*ConfirmUpdatesRequest)(nil),       // 0: gochat.v1.ConfirmUpdatesRequest
 	(*ConfirmUpdatesResponse)(nil),      // 1: gochat.v1.ConfirmUpdatesResponse
@@ -1634,55 +2055,75 @@ var file_gochat_v1_bots_proto_goTypes = []any{
 	(*DeleteWebhookResponse)(nil),       // 28: gochat.v1.DeleteWebhookResponse
 	(*GetWebhookInfoRequest)(nil),       // 29: gochat.v1.GetWebhookInfoRequest
 	(*GetWebhookInfoResponse)(nil),      // 30: gochat.v1.GetWebhookInfoResponse
-	(*User)(nil),                        // 31: gochat.v1.User
-	(*timestamppb.Timestamp)(nil),       // 32: google.protobuf.Timestamp
+	(*Hook)(nil),                        // 31: gochat.v1.Hook
+	(*CreateHookRequest)(nil),           // 32: gochat.v1.CreateHookRequest
+	(*CreateHookResponse)(nil),          // 33: gochat.v1.CreateHookResponse
+	(*ListHooksRequest)(nil),            // 34: gochat.v1.ListHooksRequest
+	(*ListHooksResponse)(nil),           // 35: gochat.v1.ListHooksResponse
+	(*PostHookRequest)(nil),             // 36: gochat.v1.PostHookRequest
+	(*PostHookResponse)(nil),            // 37: gochat.v1.PostHookResponse
+	(*User)(nil),                        // 38: gochat.v1.User
+	(*timestamppb.Timestamp)(nil),       // 39: google.protobuf.Timestamp
+	(*Markup)(nil),                      // 40: gochat.v1.Markup
 }
 var file_gochat_v1_bots_proto_depIdxs = []int32{
-	31, // 0: gochat.v1.Bot.user:type_name -> gochat.v1.User
+	38, // 0: gochat.v1.Bot.user:type_name -> gochat.v1.User
 	3,  // 1: gochat.v1.Bot.commands:type_name -> gochat.v1.BotCommand
-	32, // 2: gochat.v1.Bot.created_at:type_name -> google.protobuf.Timestamp
+	39, // 2: gochat.v1.Bot.created_at:type_name -> google.protobuf.Timestamp
 	2,  // 3: gochat.v1.CreateBotResponse.bot:type_name -> gochat.v1.Bot
 	2,  // 4: gochat.v1.ListBotsResponse.bots:type_name -> gochat.v1.Bot
 	2,  // 5: gochat.v1.UpdateBotResponse.bot:type_name -> gochat.v1.Bot
 	3,  // 6: gochat.v1.ChannelCommand.command:type_name -> gochat.v1.BotCommand
-	31, // 7: gochat.v1.ChannelCommand.bot:type_name -> gochat.v1.User
+	38, // 7: gochat.v1.ChannelCommand.bot:type_name -> gochat.v1.User
 	17, // 8: gochat.v1.ListChannelCommandsResponse.commands:type_name -> gochat.v1.ChannelCommand
 	3,  // 9: gochat.v1.SetCommandsRequest.commands:type_name -> gochat.v1.BotCommand
 	3,  // 10: gochat.v1.GetCommandsResponse.commands:type_name -> gochat.v1.BotCommand
-	32, // 11: gochat.v1.GetWebhookInfoResponse.last_error_at:type_name -> google.protobuf.Timestamp
-	4,  // 12: gochat.v1.BotService.CreateBot:input_type -> gochat.v1.CreateBotRequest
-	6,  // 13: gochat.v1.BotService.ListBots:input_type -> gochat.v1.ListBotsRequest
-	8,  // 14: gochat.v1.BotService.UpdateBot:input_type -> gochat.v1.UpdateBotRequest
-	10, // 15: gochat.v1.BotService.ResetBotToken:input_type -> gochat.v1.ResetBotTokenRequest
-	12, // 16: gochat.v1.BotService.DeleteBot:input_type -> gochat.v1.DeleteBotRequest
-	14, // 17: gochat.v1.BotService.AddBotToTeam:input_type -> gochat.v1.AddBotToTeamRequest
-	16, // 18: gochat.v1.BotService.ListChannelCommands:input_type -> gochat.v1.ListChannelCommandsRequest
-	19, // 19: gochat.v1.BotService.SetCommands:input_type -> gochat.v1.SetCommandsRequest
-	21, // 20: gochat.v1.BotService.GetCommands:input_type -> gochat.v1.GetCommandsRequest
-	23, // 21: gochat.v1.BotService.AnswerCallback:input_type -> gochat.v1.AnswerCallbackRequest
-	25, // 22: gochat.v1.BotService.SetWebhook:input_type -> gochat.v1.SetWebhookRequest
-	27, // 23: gochat.v1.BotService.DeleteWebhook:input_type -> gochat.v1.DeleteWebhookRequest
-	29, // 24: gochat.v1.BotService.GetWebhookInfo:input_type -> gochat.v1.GetWebhookInfoRequest
-	0,  // 25: gochat.v1.BotService.ConfirmUpdates:input_type -> gochat.v1.ConfirmUpdatesRequest
-	5,  // 26: gochat.v1.BotService.CreateBot:output_type -> gochat.v1.CreateBotResponse
-	7,  // 27: gochat.v1.BotService.ListBots:output_type -> gochat.v1.ListBotsResponse
-	9,  // 28: gochat.v1.BotService.UpdateBot:output_type -> gochat.v1.UpdateBotResponse
-	11, // 29: gochat.v1.BotService.ResetBotToken:output_type -> gochat.v1.ResetBotTokenResponse
-	13, // 30: gochat.v1.BotService.DeleteBot:output_type -> gochat.v1.DeleteBotResponse
-	15, // 31: gochat.v1.BotService.AddBotToTeam:output_type -> gochat.v1.AddBotToTeamResponse
-	18, // 32: gochat.v1.BotService.ListChannelCommands:output_type -> gochat.v1.ListChannelCommandsResponse
-	20, // 33: gochat.v1.BotService.SetCommands:output_type -> gochat.v1.SetCommandsResponse
-	22, // 34: gochat.v1.BotService.GetCommands:output_type -> gochat.v1.GetCommandsResponse
-	24, // 35: gochat.v1.BotService.AnswerCallback:output_type -> gochat.v1.AnswerCallbackResponse
-	26, // 36: gochat.v1.BotService.SetWebhook:output_type -> gochat.v1.SetWebhookResponse
-	28, // 37: gochat.v1.BotService.DeleteWebhook:output_type -> gochat.v1.DeleteWebhookResponse
-	30, // 38: gochat.v1.BotService.GetWebhookInfo:output_type -> gochat.v1.GetWebhookInfoResponse
-	1,  // 39: gochat.v1.BotService.ConfirmUpdates:output_type -> gochat.v1.ConfirmUpdatesResponse
-	26, // [26:40] is the sub-list for method output_type
-	12, // [12:26] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	39, // 11: gochat.v1.GetWebhookInfoResponse.last_error_at:type_name -> google.protobuf.Timestamp
+	38, // 12: gochat.v1.Hook.bot:type_name -> gochat.v1.User
+	38, // 13: gochat.v1.Hook.owner:type_name -> gochat.v1.User
+	39, // 14: gochat.v1.Hook.created_at:type_name -> google.protobuf.Timestamp
+	31, // 15: gochat.v1.CreateHookResponse.hook:type_name -> gochat.v1.Hook
+	31, // 16: gochat.v1.ListHooksResponse.hooks:type_name -> gochat.v1.Hook
+	40, // 17: gochat.v1.PostHookRequest.markup:type_name -> gochat.v1.Markup
+	4,  // 18: gochat.v1.BotService.CreateBot:input_type -> gochat.v1.CreateBotRequest
+	6,  // 19: gochat.v1.BotService.ListBots:input_type -> gochat.v1.ListBotsRequest
+	8,  // 20: gochat.v1.BotService.UpdateBot:input_type -> gochat.v1.UpdateBotRequest
+	10, // 21: gochat.v1.BotService.ResetBotToken:input_type -> gochat.v1.ResetBotTokenRequest
+	12, // 22: gochat.v1.BotService.DeleteBot:input_type -> gochat.v1.DeleteBotRequest
+	14, // 23: gochat.v1.BotService.AddBotToTeam:input_type -> gochat.v1.AddBotToTeamRequest
+	16, // 24: gochat.v1.BotService.ListChannelCommands:input_type -> gochat.v1.ListChannelCommandsRequest
+	32, // 25: gochat.v1.BotService.CreateHook:input_type -> gochat.v1.CreateHookRequest
+	34, // 26: gochat.v1.BotService.ListHooks:input_type -> gochat.v1.ListHooksRequest
+	36, // 27: gochat.v1.BotService.PostHook:input_type -> gochat.v1.PostHookRequest
+	19, // 28: gochat.v1.BotService.SetCommands:input_type -> gochat.v1.SetCommandsRequest
+	21, // 29: gochat.v1.BotService.GetCommands:input_type -> gochat.v1.GetCommandsRequest
+	23, // 30: gochat.v1.BotService.AnswerCallback:input_type -> gochat.v1.AnswerCallbackRequest
+	25, // 31: gochat.v1.BotService.SetWebhook:input_type -> gochat.v1.SetWebhookRequest
+	27, // 32: gochat.v1.BotService.DeleteWebhook:input_type -> gochat.v1.DeleteWebhookRequest
+	29, // 33: gochat.v1.BotService.GetWebhookInfo:input_type -> gochat.v1.GetWebhookInfoRequest
+	0,  // 34: gochat.v1.BotService.ConfirmUpdates:input_type -> gochat.v1.ConfirmUpdatesRequest
+	5,  // 35: gochat.v1.BotService.CreateBot:output_type -> gochat.v1.CreateBotResponse
+	7,  // 36: gochat.v1.BotService.ListBots:output_type -> gochat.v1.ListBotsResponse
+	9,  // 37: gochat.v1.BotService.UpdateBot:output_type -> gochat.v1.UpdateBotResponse
+	11, // 38: gochat.v1.BotService.ResetBotToken:output_type -> gochat.v1.ResetBotTokenResponse
+	13, // 39: gochat.v1.BotService.DeleteBot:output_type -> gochat.v1.DeleteBotResponse
+	15, // 40: gochat.v1.BotService.AddBotToTeam:output_type -> gochat.v1.AddBotToTeamResponse
+	18, // 41: gochat.v1.BotService.ListChannelCommands:output_type -> gochat.v1.ListChannelCommandsResponse
+	33, // 42: gochat.v1.BotService.CreateHook:output_type -> gochat.v1.CreateHookResponse
+	35, // 43: gochat.v1.BotService.ListHooks:output_type -> gochat.v1.ListHooksResponse
+	37, // 44: gochat.v1.BotService.PostHook:output_type -> gochat.v1.PostHookResponse
+	20, // 45: gochat.v1.BotService.SetCommands:output_type -> gochat.v1.SetCommandsResponse
+	22, // 46: gochat.v1.BotService.GetCommands:output_type -> gochat.v1.GetCommandsResponse
+	24, // 47: gochat.v1.BotService.AnswerCallback:output_type -> gochat.v1.AnswerCallbackResponse
+	26, // 48: gochat.v1.BotService.SetWebhook:output_type -> gochat.v1.SetWebhookResponse
+	28, // 49: gochat.v1.BotService.DeleteWebhook:output_type -> gochat.v1.DeleteWebhookResponse
+	30, // 50: gochat.v1.BotService.GetWebhookInfo:output_type -> gochat.v1.GetWebhookInfoResponse
+	1,  // 51: gochat.v1.BotService.ConfirmUpdates:output_type -> gochat.v1.ConfirmUpdatesResponse
+	35, // [35:52] is the sub-list for method output_type
+	18, // [18:35] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_gochat_v1_bots_proto_init() }
@@ -1697,7 +2138,7 @@ func file_gochat_v1_bots_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_gochat_v1_bots_proto_rawDesc), len(file_gochat_v1_bots_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   31,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

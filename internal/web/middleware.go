@@ -27,7 +27,7 @@ func (h *Handler) recover(next http.Handler) http.Handler {
 				if err, ok := v.(error); ok && errors.Is(err, http.ErrAbortHandler) {
 					panic(v)
 				}
-				h.logger.Error("handler panicked", zap.String("path", r.URL.Path), zap.Any("panic", v), zap.Stack("stack"))
+				h.logger.Error("handler panicked", zap.String("path", logPath(r)), zap.Any("panic", v), zap.Stack("stack"))
 				if isAPI(r) {
 					h.apiWrite(w, answerEncoding(r), http.StatusInternalServerError, &pb.ApiError{Code: apiCode(ierrors.CodeInternal), Message: "internal error"})
 					return
@@ -65,6 +65,10 @@ func (h *Handler) throttle(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ok, wait := h.allow(r); !ok {
 			retryAfter(w, wait)
+			if isHook(r) {
+				h.botWrite(w, http.StatusTooManyRequests, botReply{ErrorCode: http.StatusTooManyRequests, Description: "too many requests, slow down"})
+				return
+			}
 			if isAPI(r) {
 				h.apiWrite(w, answerEncoding(r), http.StatusTooManyRequests, &pb.ApiError{
 					Code: apiCode(ierrors.CodeResourceExhausted), Message: "too many requests, slow down",

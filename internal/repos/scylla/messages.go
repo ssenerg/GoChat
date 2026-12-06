@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	messageColumns = "channel_id, bucket, id, user_id, content, attachments, edited_at, reply_count, last_reply_at, participants, pinned, markup, link_preview, no_link_preview"
-	replyColumns   = "channel_id, root_id, id, user_id, content, attachments, edited_at, pinned, markup, link_preview, no_link_preview"
+	messageColumns = "channel_id, bucket, id, user_id, content, attachments, edited_at, reply_count, last_reply_at, participants, pinned, markup, link_preview, no_link_preview, author_name"
+	replyColumns   = "channel_id, root_id, id, user_id, content, attachments, edited_at, pinned, markup, link_preview, no_link_preview, author_name"
 )
 
 // InsertMessage writes m, and the bucket it opens when newBucket is set.
@@ -41,6 +41,9 @@ func optional(m *models.Message, cols string, vals ...any) (string, []any) {
 	}
 	if m.NoLinkPreview {
 		cols, vals = cols+", no_link_preview", append(vals, true)
+	}
+	if m.AuthorName != "" {
+		cols, vals = cols+", author_name", append(vals, m.AuthorName)
 	}
 	return cols, vals
 }

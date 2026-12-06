@@ -13,6 +13,8 @@ type channelSettingsData struct {
 	Team      *pb.Team
 	Channel   *pb.Channel
 	TeamAdmin bool
+	// HooksOnly shows a member who manages nothing only the webhooks.
+	HooksOnly bool
 	Status    string
 	Error     string
 }
@@ -21,7 +23,8 @@ func teamAdmin(u *pb.User, team *pb.Team) bool {
 	return team.GetRole() == pb.TeamRole_TEAM_ROLE_ADMIN || u.GetRole() == pb.SystemRole_SYSTEM_ROLE_ADMIN
 }
 
-// channelSettings shows the settings of a channel to those who manage it.
+// channelSettings shows the settings of a channel to those who manage it,
+// and its webhooks to those who may add bots to it.
 func (h *Handler) channelSettings(w http.ResponseWriter, r *http.Request) {
 	u, team, ctx, cancel := h.teamFor(w, r)
 	if team == nil {
@@ -37,11 +40,14 @@ func (h *Handler) channelSettings(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	if !moderator(u, team, res.Channel) || render.Conversation(res.Channel) || res.Channel.GetType() == pb.ChannelType_CHANNEL_TYPE_VOICE {
+	ch := res.Channel
+	manage := moderator(u, team, ch)
+	member := ch.GetType() == pb.ChannelType_CHANNEL_TYPE_PUBLIC && ch.GetRole() != pb.ChannelRole_CHANNEL_ROLE_UNSPECIFIED
+	if !(manage || member) || render.Conversation(ch) || ch.GetType() == pb.ChannelType_CHANNEL_TYPE_VOICE {
 		h.fail(w, r, ierrors.PermissionDenied())
 		return
 	}
-	h.fragment(w, r, http.StatusOK, "channel-settings", channelSettingsData{Team: team, Channel: res.Channel, TeamAdmin: teamAdmin(u, team)})
+	h.fragment(w, r, http.StatusOK, "channel-settings", channelSettingsData{Team: team, Channel: ch, TeamAdmin: teamAdmin(u, team), HooksOnly: !manage})
 }
 
 func (h *Handler) updateChannel(w http.ResponseWriter, r *http.Request) {

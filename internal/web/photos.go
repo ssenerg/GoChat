@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -22,13 +23,16 @@ const (
 	photoReaders  = 16
 	photoDecoders = 2
 	photoWait     = 15 * time.Second
+	// maxFieldBytes bounds a text field sent with a photo.
+	maxFieldBytes = 4 << 10
 )
 
 var errBusy = ierrors.ResourceExhausted("the server is busy, try again in a moment")
 
 // readPhoto reads the "photo" part of a multipart upload and turns it into
-// the small square photo the server stores.
-func (h *Handler) readPhoto(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+// the small square photo the server stores. With form set, it keeps there
+// the text fields sent before the photo, and takes no photo as none.
+func (h *Handler) readPhoto(w http.ResponseWriter, r *http.Request, form url.Values) ([]byte, error) {
 	select {
 	case h.photoReads <- struct{}{}:
 		defer func() { <-h.photoReads }()
@@ -46,6 +50,9 @@ func (h *Handler) readPhoto(w http.ResponseWriter, r *http.Request) ([]byte, err
 	}
 	for {
 		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) && form != nil {
+			return nil, nil
+		}
 		if errors.Is(err, io.EOF) {
 			return nil, ierrors.InvalidArgument("choose a picture")
 		}
@@ -53,6 +60,13 @@ func (h *Handler) readPhoto(w http.ResponseWriter, r *http.Request) ([]byte, err
 			return nil, ierrors.InvalidArgument("the upload was cut short")
 		}
 		if part.FormName() != "photo" {
+			if form != nil && part.FileName() == "" {
+				v, err := io.ReadAll(io.LimitReader(part, maxFieldBytes))
+				if err != nil {
+					return nil, ierrors.InvalidArgument("the upload was cut short")
+				}
+				form.Add(part.FormName(), string(v))
+			}
 			_ = part.Close()
 			continue
 		}
@@ -60,6 +74,9 @@ func (h *Handler) readPhoto(w http.ResponseWriter, r *http.Request) ([]byte, err
 		_ = part.Close()
 		if err != nil {
 			return nil, ierrors.InvalidArgument("the upload was cut short")
+		}
+		if len(raw) == 0 && form != nil {
+			return nil, nil
 		}
 		if len(raw) == 0 {
 			return nil, ierrors.InvalidArgument("choose a picture")
@@ -116,7 +133,7 @@ func (h *Handler) setPhoto(w http.ResponseWriter, r *http.Request) {
 	var data []byte
 	var err error
 	if !remove {
-		data, err = h.readPhoto(w, r)
+		data, err = h.readPhoto(w, r, nil)
 	}
 	if err == nil {
 		ctx, cancel := h.ctx(r)
@@ -173,7 +190,7 @@ func (h *Handler) setTeamPhoto(w http.ResponseWriter, r *http.Request) {
 	var data []byte
 	var err error
 	if !remove {
-		data, err = h.readPhoto(w, r)
+		data, err = h.readPhoto(w, r, nil)
 	}
 	if err == nil {
 		var res interface{ GetTeam() *pb.Team }
