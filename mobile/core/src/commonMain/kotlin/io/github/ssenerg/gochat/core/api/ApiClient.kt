@@ -147,15 +147,23 @@ class ApiClient(
     suspend fun <Res : Any> call(method: String, request: Message<*, *>, response: ProtoAdapter<Res>): Res =
         response.decode(caller.call(method, request.encode()))
 
+    // Servers from before /api/v2/info keep photos at /api/v1 only; info() finds out.
+    private var photoApi = "$baseUrl/api/v2"
+
     /**
      * What the server says of itself: its version and the oldest app it
-     * takes. It needs no token. The protocol has no such call yet, so it
-     * stays at /api/v1.
+     * takes. It needs no token. A server that answers 404 at /api/v2 is
+     * asked at /api/v1.
      */
     suspend fun info(): ServerInfo {
-        val res = http.get("$baseUrl/api/v1/info") {
+        suspend fun ask(api: String) = http.get("$api/info") {
             timeout { requestTimeoutMillis = 15_000 }
             accept(PROTO)
+        }
+        var res = ask("$baseUrl/api/v2")
+        if (res.status.value == 404) {
+            photoApi = "$baseUrl/api/v1"
+            res = ask(photoApi)
         }
         return decode(res, ServerInfo.ADAPTER)
     }
@@ -195,9 +203,9 @@ class ApiClient(
         return res.body()
     }
 
-    /** Sets the caller's profile photo from any picture; /api/v2 has no profile photos yet. */
+    /** Sets the caller's profile photo from any picture. */
     suspend fun setPhoto(picture: ByteArray): User {
-        val res = http.post("$baseUrl/api/v1/photo") {
+        val res = http.post("$photoApi/photo") {
             timeout { requestTimeoutMillis = 2 * 60_000 }
             authorize()
             accept(PROTO)
@@ -227,10 +235,10 @@ class ApiClient(
 
     /** Where a person's photo is, or null when they have none. */
     fun userPhotoUrl(user: User?): String? =
-        user?.takeIf { it.photo.isNotEmpty() }?.let { "$baseUrl/api/v1/photos/u/${it.id}/${it.photo}" }
+        user?.takeIf { it.photo.isNotEmpty() }?.let { "$photoApi/photos/u/${it.id}/${it.photo}" }
 
     fun teamPhotoUrl(teamId: String, photo: String): String? =
-        photo.takeIf { it.isNotEmpty() }?.let { "$baseUrl/api/v1/photos/t/$teamId/$it" }
+        photo.takeIf { it.isNotEmpty() }?.let { "$photoApi/photos/t/$teamId/$it" }
 
     /** Where a link preview's picture is, which the server keeps. */
     fun linkImageUrl(imageId: String) = "$baseUrl/api/v2/previews/$imageId"
