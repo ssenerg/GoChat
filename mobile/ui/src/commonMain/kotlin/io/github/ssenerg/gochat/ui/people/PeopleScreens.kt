@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,8 +22,6 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.AlertDialog
@@ -52,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import gochat.v1.Channel
 import gochat.v1.ChannelMember
 import gochat.v1.ChannelType
+import gochat.v1.NotifyLevel
 import gochat.v1.CreateChannelRequest
 import gochat.v1.TeamMember
 import gochat.v1.User
@@ -82,6 +83,7 @@ import io.github.ssenerg.gochat.ui.Loading
 import io.github.ssenerg.gochat.ui.main.LocalNavigator
 import io.github.ssenerg.gochat.ui.main.LocalToasts
 import io.github.ssenerg.gochat.ui.safety.PersonSheet
+import io.github.ssenerg.gochat.ui.settings.SectionTitle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -351,7 +353,7 @@ fun NewChannelScreen(session: ChatSession) {
     }
 }
 
-/** A channel's members and settings: mute, leave, and for moderators the rest. */
+/** A channel's members and settings: notify level, leave, and for moderators the rest. */
 @Composable
 fun ChannelInfoScreen(session: ChatSession, channelId: String) {
     val nav = LocalNavigator.current
@@ -383,13 +385,16 @@ fun ChannelInfoScreen(session: ChatSession, channelId: String) {
             if (channel.purpose.isNotEmpty()) {
                 item { Text(channel.purpose, modifier = Modifier.padding(16.dp)) }
             }
-            item {
-                val muted = channelId in chat.muted
+            item { SectionTitle("Notify me of") }
+            val level = chat.level(channelId, channel.isConversation)
+            items(notifyLevels) { (value, label, hint) ->
                 ListItem(
-                    headlineContent = { Text(if (muted) "Unmute" else "Mute") },
-                    supportingContent = { Text(if (muted) "Muted: no unread marks or notices." else "Hide its unread marks and notices.") },
-                    leadingContent = { Icon(if (muted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff, contentDescription = null) },
-                    modifier = Modifier.clickable { run { session.setMuted(channelId, !muted)?.let { toasts.show(it) } } },
+                    headlineContent = { Text(label) },
+                    supportingContent = { Text(hint) },
+                    trailingContent = { RadioButton(selected = level == value, onClick = null) },
+                    modifier = Modifier.selectable(selected = level == value, role = Role.RadioButton) {
+                        run { session.setNotifyLevel(channelId, value)?.let { toasts.show(it) } }
+                    },
                 )
             }
             if (moderator) {
@@ -598,3 +603,9 @@ private fun NameWithBadge(u: User) {
         }
     }
 }
+
+private val notifyLevels = listOf(
+    Triple(NotifyLevel.NOTIFY_LEVEL_ALL, "All messages", "A notice for each new message."),
+    Triple(NotifyLevel.NOTIFY_LEVEL_MENTIONS, "Mentions", "Messages that mention you, and replies in threads you follow."),
+    Triple(NotifyLevel.NOTIFY_LEVEL_NOTHING, "Nothing", "Muted: no notices and no unread marks."),
+)

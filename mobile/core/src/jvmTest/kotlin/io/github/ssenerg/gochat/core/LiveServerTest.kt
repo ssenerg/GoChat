@@ -1,6 +1,7 @@
 package io.github.ssenerg.gochat.core
 
 import gochat.v1.Channel
+import gochat.v1.NotifyLevel
 import io.github.ssenerg.gochat.core.api.ApiClient
 import io.github.ssenerg.gochat.core.api.GoChatApi
 import io.github.ssenerg.gochat.core.socket.Connection
@@ -173,8 +174,8 @@ class LiveServerTest {
         other.react(missed[0], "tada", remove = false)
         other.delete(missed[1])
         // An update of the account: only the replay brings it, as catching up
-        // does not ask for mutes again.
-        other.setMuted(town.id, true)
+        // does not ask for levels again.
+        other.setNotifyLevel(town.id, NotifyLevel.NOTIFY_LEVEL_NOTHING)
         try {
             withContext(scope.coroutineContext) { session.socket.start() }
             val caught = timeline.state.first { s ->
@@ -183,7 +184,7 @@ class LiveServerTest {
                     s.messages.first { it.id == missed[0].id }.reactions.any { it.emoji == "tada" }
             }
             assertEquals(1, caught.messages.count { it.id == missed[0].id }, "each message once")
-            session.state.first { town.id in it.muted }
+            session.state.first { it.isMuted(town.id) }
 
             // The account's number is kept: a restarted app resumes after it.
             val kept = withTimeout(10_000) {
@@ -196,10 +197,10 @@ class LiveServerTest {
             val again = (restarted.state.first { it is AppState.SignedIn } as AppState.SignedIn).session
             val welcome = (again.socket.connection.first { it is Connection.Online } as Connection.Online).welcome
             assertTrue(welcome.pts >= kept && !welcome.reload, "resumed after $kept: ${welcome.pts}, reload ${welcome.reload}")
-            again.state.first { !it.loading && town.id in it.muted }
+            again.state.first { !it.loading && it.isMuted(town.id) }
             withContext(scope.coroutineContext) { again.socket.stop() }
         } finally {
-            other.setMuted(town.id, false)
+            other.setNotifyLevel(town.id, NotifyLevel.NOTIFY_LEVEL_UNSPECIFIED)
             withContext(scope.coroutineContext) { app.signOut() }
             other.logout()
         }

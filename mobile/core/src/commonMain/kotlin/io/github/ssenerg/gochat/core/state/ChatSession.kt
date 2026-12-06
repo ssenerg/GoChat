@@ -8,6 +8,7 @@ import gochat.v1.ChannelCommand
 import gochat.v1.Event
 import gochat.v1.GetStorageUsageResponse
 import gochat.v1.Message
+import gochat.v1.NotifyLevel
 import gochat.v1.Reaction
 import gochat.v1.ReportAction
 import gochat.v1.ReportReason
@@ -72,7 +73,8 @@ data class ChatState(
     val teamId: String? = null,
     /** The team's channels the person belongs to, its voice channels and every conversation. */
     val channels: List<Channel> = emptyList(),
-    val muted: Set<String> = emptySet(),
+    /** The notify levels the person chose, by channel id, of every team; a channel left out is at its default. */
+    val levels: Map<String, NotifyLevel> = emptyMap(),
     val saved: Set<String> = emptySet(),
     /** The people the person blocked: their messages show folded and call for nothing. */
     val blocked: Set<String> = emptySet(),
@@ -103,6 +105,13 @@ data class ChatState(
     fun channel(id: String): Channel? = channels.firstOrNull { it.id == id }
 
     fun statusOf(userId: String): Status = presence[userId] ?: Status.STATUS_OFFLINE
+
+    /** Which of a channel's messages notify the person: by default all of a conversation's, a channel's mentions. */
+    fun level(channelId: String, conversation: Boolean): NotifyLevel =
+        levels[channelId] ?: if (conversation) NotifyLevel.NOTIFY_LEVEL_ALL else NotifyLevel.NOTIFY_LEVEL_MENTIONS
+
+    /** A channel at nothing: no notices and no unread mark. */
+    fun isMuted(channelId: String): Boolean = levels[channelId] == NotifyLevel.NOTIFY_LEVEL_NOTHING
 
     /** Whether [m] is by someone the person blocked, and shows folded. */
     fun fromBlocked(m: Message): Boolean = m.author?.id.let { it != null && it != me.id && it in blocked }
@@ -409,14 +418,14 @@ class ChatSession internal constructor(
         }
     }
 
-    /** Loads the team's channels, mutes, voice states and the peers' presence again. */
+    /** Loads the team's channels, notify levels, voice states and the peers' presence again. */
     suspend fun loadSidebar() {
         val teamId = _state.value.teamId ?: return
         try {
             val channels = api.listChannels(teamId)
-            val muted = api.mutedChannels().toSet()
+            val levels = api.notifyLevels()
             if (teamId != _state.value.teamId) return
-            _state.update { it.copy(channels = channels, muted = muted, loading = false, error = null) }
+            _state.update { it.copy(channels = channels, levels = levels, loading = false, error = null) }
             // Each channel's updates count from the list's numbers; another
             // team's channels are no longer followed.
             updates.keepOnly(channels.map { it.id }.toSet() + shownChannels())
@@ -578,9 +587,9 @@ class ChatSession internal constructor(
         _state.update { st -> st.copy(saved = if (saved) st.saved + m.id else st.saved - m.id) }
     }
 
-    suspend fun setMuted(channelId: String, muted: Boolean): String? = act {
-        api.setMuted(channelId, muted)
-        _state.update { st -> st.copy(muted = if (muted) st.muted + channelId else st.muted - channelId) }
+    suspend fun setNotifyLevel(channelId: String, level: NotifyLevel): String? = act {
+        api.setNotifyLevel(channelId, level)
+        _state.update { st -> st.copy(levels = st.levels + (channelId to level)) }
     }
 
     suspend fun follow(channelId: String, rootId: String, follow: Boolean): String? = act {
@@ -902,7 +911,9 @@ class ChatSession internal constructor(
             }
         }
         ev.channel_muted?.let { mu ->
-            _state.update { s -> s.copy(muted = if (mu.muted) s.muted + mu.channel_id else s.muted - mu.channel_id) }
+            // A server before levels says only whether it is muted.
+            val level = mu.level.takeIf { it != NotifyLevel.NOTIFY_LEVEL_UNSPECIFIED } ?: NotifyLevel.NOTIFY_LEVEL_NOTHING.takeIf { mu.muted }
+            _state.update { s -> s.copy(levels = if (level != null) s.levels + (mu.channel_id to level) else s.levels - mu.channel_id) }
         }
         ev.saved_changed?.let { sv ->
             _state.update { s -> s.copy(saved = if (sv.saved) s.saved + sv.message_id else s.saved - sv.message_id) }
@@ -1031,19 +1042,20 @@ class ChatSession internal constructor(
     }
 
     /**
-     * Shows a notice of a message that calls for the person, by the web's
-     * rules: a direct or group conversation, a reply in a thread they take
-     * part in, or a mention; never in a muted channel, while they do not want
+     * Shows a notice of a message by the web's rules and the channel's
+     * notify level: at mentions, a reply in a thread they take part in or a
+     * mention; at all, any message; never at nothing, while they do not want
      * to be disturbed, or for what is on screen.
      */
     private fun notify(m: Message, ch: Channel?, conversation: Boolean, participants: List<String>) {
         val st = _state.value
-        if (m.channel_id in st.muted || st.me.inDnd(Format.nowMillis())) return
+        val level = st.level(m.channel_id, conversation)
+        if (level == NotifyLevel.NOTIFY_LEVEL_NOTHING || st.me.inDnd(Format.nowMillis())) return
         val rootId = m.root_id
         val onScreen = if (rootId.isNotEmpty()) visibleThread == rootId else visibleChannel == m.channel_id
         if (onScreen) return
         val reply = rootId.isNotEmpty() && st.me.id in participants
-        if (!conversation && !reply && !m.mentions(st.me)) return
+        if (level != NotifyLevel.NOTIFY_LEVEL_ALL && !reply && !m.mentions(st.me)) return
         // A message may come twice, before and after its channel was followed.
         if (m.id in notified) return
         notified += m.id

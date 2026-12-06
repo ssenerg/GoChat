@@ -135,8 +135,7 @@ func (w *worker) targets(msg Posted) map[string]bool {
 			w.Logger.Warn("failed to find a mentioned person", zap.Error(err))
 		}
 	}
-	// A conversation's members are all in; a channel's who chose all are
-	// listed apart, so its other messages read no one's level.
+	// In a channel, those at all come from one list, not each member's level.
 	if channelID, ok := ids.Parse(m.GetChannelId()); ok && !msg.Conversation && !found.Channel {
 		all, err := w.Repo.ListNotifyAll(ctx, channelID)
 		if err != nil {
