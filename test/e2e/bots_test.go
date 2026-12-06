@@ -29,6 +29,22 @@ var (
 	hookIDRe   = regexp.MustCompile(`/hooks/([0-9a-f-]{36})/token`)
 )
 
+// hookExample is the guide's incoming webhook example, as written.
+func hookExample(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("../../docs/bots.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(string(b), "## Incoming webhooks")
+	_, rest, ok := strings.Cut(rest, "```sh\n")
+	block, _, _ := strings.Cut(rest, "```")
+	if !ok || !strings.Contains(block, "curl") {
+		t.Fatal("the guide has no incoming webhook example")
+	}
+	return block
+}
+
 // postHook posts body to an incoming webhook, with no cookie.
 func postHook(t *testing.T, token, body string) (*http.Response, botReply) {
 	t.Helper()
@@ -408,6 +424,16 @@ func testBots(t *testing.T, admin *client, adminWS *socket, teamID, town string,
 			t.Fatalf("post: %d %+v", res.StatusCode, r)
 		}
 		adminWS.expect(10*time.Second, "build "+tag+" passed", "Deploys "+tag, `badge bot`, "https://ci.example.com/"+tag)
+
+		if _, err := exec.LookPath("curl"); err == nil {
+			cmd := exec.CommandContext(ctx, "sh", "-c", hookExample(t))
+			cmd.Env = append(os.Environ(), "GOCHAT_HOOK_URL="+baseURL+"/hooks/"+hook)
+			out, err := cmd.CombinedOutput()
+			if err != nil || strings.TrimSpace(string(out)) != `{"ok":true}` {
+				t.Fatalf("the guide's example: %v %s", err, out)
+			}
+			adminWS.expect(10*time.Second, "Build 1042 of main passed.", ">CI<", "https://ci.example.com/builds/1042")
+		}
 
 		if res, r := postHook(t, hook, `{"text": "retry?", "markup": {"rows": [{"buttons": [{"text": "Retry", "callback_data": "retry"}]}]}}`); res.StatusCode != http.StatusBadRequest || r.OK || r.ErrorCode != http.StatusBadRequest {
 			t.Fatalf("a callback button: %d %+v", res.StatusCode, r)

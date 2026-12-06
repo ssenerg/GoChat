@@ -43,7 +43,7 @@ func (h *Handler) channelSettings(w http.ResponseWriter, r *http.Request) {
 	ch := res.Channel
 	manage := moderator(u, team, ch)
 	member := ch.GetType() == pb.ChannelType_CHANNEL_TYPE_PUBLIC && ch.GetRole() != pb.ChannelRole_CHANNEL_ROLE_UNSPECIFIED
-	if !(manage || member) || render.Conversation(ch) || ch.GetType() == pb.ChannelType_CHANNEL_TYPE_VOICE {
+	if (!manage && !member) || render.Conversation(ch) || ch.GetType() == pb.ChannelType_CHANNEL_TYPE_VOICE {
 		h.fail(w, r, ierrors.PermissionDenied())
 		return
 	}
