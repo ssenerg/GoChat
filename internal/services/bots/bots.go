@@ -32,6 +32,7 @@ type Repo interface {
 	CreateBot(ctx context.Context, u *models.User, b *models.Bot) error
 	GetBot(ctx context.Context, id gocql.UUID) (*models.Bot, error)
 	GetBots(ctx context.Context, ids []gocql.UUID) ([]*models.Bot, error)
+	BotOfToken(ctx context.Context, hash []byte) (gocql.UUID, error)
 	ListBotIDs(ctx context.Context, owner gocql.UUID) ([]gocql.UUID, error)
 	UpdateBot(ctx context.Context, id gocql.UUID, description string, seesAll bool) error
 	ReplaceBotToken(ctx context.Context, id gocql.UUID, old, hash []byte) error
@@ -109,6 +110,12 @@ func (w *worker) Receive(c *actor.Context) {
 		out, err = w.webhookInfo(ctx, msg.P)
 	case Confirm:
 		out, err = w.confirm(ctx, msg)
+	case CreateHook:
+		out, err = w.createHook(ctx, msg)
+	case ListHooks:
+		out, err = w.listHooks(ctx, msg)
+	case PostHook:
+		out, err = w.postHook(ctx, msg)
 	default:
 		return
 	}
@@ -149,7 +156,7 @@ func (w *worker) owned(ctx context.Context, p *models.Principal, raw string) (*m
 func view(b *models.Bot, u *models.User) *pb.Bot {
 	out := &pb.Bot{
 		User: convert.PublicUser(u), Description: b.Description, SeesAll: b.SeesAll,
-		CreatedAt: convert.Time(b.CreatedAt), WebhookUrl: b.WebhookURL,
+		CreatedAt: convert.Time(b.CreatedAt), WebhookUrl: b.WebhookURL, HookChannelId: convert.ID(b.HookChannel),
 	}
 	out.Commands = commandsOf(b)
 	return out
@@ -182,25 +189,38 @@ func (w *worker) create(ctx context.Context, msg Create) (*Created, error) {
 	if err != nil {
 		return nil, err
 	}
-	owned, err := w.Repo.ListBotIDs(ctx, msg.P.UserID)
+	b, u, token, err := w.newBot(ctx, msg.P.UserID, name, display, description, gocql.UUID{})
 	if err != nil {
 		return nil, err
 	}
+	return &Created{Bot: view(b, u), Token: token}, nil
+}
+
+// newBot writes a bot of owner's, an incoming webhook's when hookChannel
+// is set, and answers its token.
+func (w *worker) newBot(ctx context.Context, owner gocql.UUID, name, display, description string, hookChannel gocql.UUID) (*models.Bot, *models.User, string, error) {
+	owned, err := w.Repo.ListBotIDs(ctx, owner)
+	if err != nil {
+		return nil, nil, "", err
+	}
 	if len(owned) >= w.Cfg.MaxPerOwner {
-		return nil, ierrors.ResourceExhausted("you have as many bots as you may")
+		return nil, nil, "", ierrors.ResourceExhausted("you have as many bots and webhooks as you may")
 	}
 	token := secure.BotToken()
+	if !ids.IsZero(hookChannel) {
+		token = secure.HookToken()
+	}
 	now := time.Now().UTC()
 	u := &models.User{
 		ID: ids.New(), Username: name, DisplayName: display, Role: models.SystemRoleUser,
-		CreatedAt: now, UpdatedAt: now, Bot: true, BotOwner: msg.P.UserID,
+		CreatedAt: now, UpdatedAt: now, Bot: true, BotOwner: owner,
 	}
-	b := &models.Bot{ID: u.ID, OwnerID: msg.P.UserID, Description: description, TokenHash: secure.Hash(token), CreatedAt: now}
+	b := &models.Bot{ID: u.ID, OwnerID: owner, Description: description, TokenHash: secure.Hash(token), CreatedAt: now, HookChannel: hookChannel}
 	if err := w.Repo.CreateBot(ctx, u, b); err != nil {
-		return nil, err
+		return nil, nil, "", err
 	}
-	w.Logger.Info("bot created", zap.String("bot", u.ID.String()), zap.String("owner", msg.P.UserID.String()))
-	return &Created{Bot: view(b, u), Token: token}, nil
+	w.Logger.Info("bot created", zap.String("bot", u.ID.String()), zap.String("owner", owner.String()))
+	return b, u, token, nil
 }
 
 func (w *worker) list(ctx context.Context, p *models.Principal) ([]*pb.Bot, error) {
@@ -259,6 +279,9 @@ func (w *worker) resetToken(ctx context.Context, msg ResetToken) (string, error)
 		return "", err
 	}
 	token := secure.BotToken()
+	if !ids.IsZero(b.HookChannel) {
+		token = secure.HookToken()
+	}
 	if err := w.Repo.ReplaceBotToken(ctx, b.ID, b.TokenHash, secure.Hash(token)); err != nil {
 		return "", err
 	}

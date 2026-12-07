@@ -72,6 +72,7 @@
 
 {{define "channel-settings"}}
 {{template "modal-start" "Channel settings"}}
+{{if not .HooksOnly}}
 <form class="stack" hx-post="/t/{{.Team.Name}}/ch/{{.Channel.Id}}/settings" hx-target="#modal">
   {{with .Error}}<p class="form-error" role="alert">{{.}}</p>{{end}}
   <label>Name<input name="display_name" required maxlength="64" value="{{.Channel.DisplayName}}"></label>
@@ -109,6 +110,11 @@
   <button class="btn danger" hx-post="/t/{{.Team.Name}}/ch/{{.Channel.Id}}/archive" hx-vals='{"archived": "1"}' hx-confirm="Archive this channel?">Archive channel</button>
 </section>
 {{end}}
+{{end}}
+<section class="setting" id="hooks" hx-get="/t/{{.Team.Name}}/ch/{{.Channel.Id}}/hooks" hx-trigger="load" hx-swap="outerHTML">
+  <h3 class="subhead">Incoming webhooks</h3>
+  <p class="muted">Loading…</p>
+</section>
 {{template "modal-end"}}
 {{end}}
 

@@ -107,6 +107,36 @@ class ApiClientTest {
     }
 
     @Test
+    fun aServerWithoutApiV2InfoIsAskedAtApiV1AndKeepsPhotosThere() = runTest {
+        val paths = mutableListOf<String>()
+        val user = gochat.v1.User(id = "u1", photo = "p1")
+        fun engine(old: Boolean) = MockEngine { req ->
+            val path = req.url.encodedPath
+            paths += path
+            when {
+                old && path.startsWith("/api/v2/") -> respond("404 page not found", HttpStatusCode.NotFound)
+                path.endsWith("/info") -> respond(ServerInfo(version = "1.4.0").encode(), HttpStatusCode.OK, proto)
+                else -> respond(user.encode(), HttpStatusCode.OK, proto)
+            }
+        }
+
+        val old = ApiClient("https://chat.test", "tok", engine(old = true))
+        assertEquals("1.4.0", old.info().version)
+        assertEquals("u1", old.setPhoto(byteArrayOf(1)).id)
+        assertEquals(listOf("/api/v2/info", "/api/v1/info", "/api/v1/photo"), paths)
+        assertEquals("https://chat.test/api/v1/photos/u/u1/p1", old.userPhotoUrl(user))
+        assertEquals("https://chat.test/api/v1/photos/t/t1/p2", old.teamPhotoUrl("t1", "p2"))
+
+        paths.clear()
+        val current = ApiClient("https://chat.test", "tok", engine(old = false))
+        assertEquals("1.4.0", current.info().version)
+        assertEquals("u1", current.setPhoto(byteArrayOf(1)).id)
+        assertEquals(listOf("/api/v2/info", "/api/v2/photo"), paths)
+        assertEquals("https://chat.test/api/v2/photos/u/u1/p1", current.userPhotoUrl(user))
+        assertEquals("https://chat.test/api/v2/photos/t/t1/p2", current.teamPhotoUrl("t1", "p2"))
+    }
+
+    @Test
     fun versionsCompareByTheirNumbers() {
         val app = AppInfo("0.2.0-debug", "Android 16")
         assertFalse(app.olderThan(""))
@@ -127,7 +157,7 @@ class ApiClientTest {
         val app = GoChatApp(MemoryStore(), backgroundScope, engine, app = AppInfo("0.2.0", "iOS 18.4; iPhone"))
         val why = app.signIn("https://chat.test", "ann", "secret")
         assertTrue(why!!.contains("0.3"), why)
-        assertEquals(listOf("/api/v1/info"), paths)
+        assertEquals(listOf("/api/v2/info"), paths)
 
         // A server that takes any app, or cannot say, lets it sign in.
         val older = GoChatApp(MemoryStore(), backgroundScope, MockEngine { respond("", HttpStatusCode.NotFound) }, app = AppInfo("0.2.0", "x"))

@@ -46,7 +46,9 @@ type Handler struct {
 	// apiShared by address, at apiSharedFactor times reqs' budget.
 	apiSessions *ipLimiter
 	apiShared   *ipLimiter
-	me          *cache.Cache[string, *pb.User]
+	// hooks budgets each incoming webhook's posts.
+	hooks *ipLimiter
+	me    *cache.Cache[string, *pb.User]
 	// photoReads and photoWork bound the photo uploads handled at once.
 	photoReads chan struct{}
 	photoWork  chan struct{}
@@ -77,6 +79,7 @@ func NewHandler(logger *zap.Logger, cfg *Config, client *drpc.Client, r *render.
 
 		apiSessions: newIPLimiter(rate.Limit(cfg.RateLimit.RequestsPerSecond), cfg.RateLimit.RequestBurst),
 		apiShared:   newIPLimiter(rate.Limit(cfg.RateLimit.RequestsPerSecond*apiSharedFactor), cfg.RateLimit.RequestBurst*apiSharedFactor),
+		hooks:       newIPLimiter(hookRate, hookBurst),
 		me:          cache.New[string, *pb.User](100_000, meCacheTTL),
 
 		photoReads: make(chan struct{}, photoReaders),
@@ -249,6 +252,10 @@ func (h *Handler) Routes() http.Handler {
 	mux.Handle("POST /settings/bots/{bot}/token", h.csrf(http.HandlerFunc(h.resetBotToken)))
 	mux.Handle("POST /settings/bots/{bot}/delete", h.csrf(http.HandlerFunc(h.deleteBot)))
 	mux.Handle("POST /settings/bots/{bot}/team", h.csrf(http.HandlerFunc(h.addBotToTeam)))
+	mux.HandleFunc("GET /t/{team}/ch/{channel}/hooks", h.channelHooks)
+	mux.Handle("POST /t/{team}/ch/{channel}/hooks", h.csrfMultipart(http.HandlerFunc(h.createHook)))
+	mux.Handle("POST /t/{team}/ch/{channel}/hooks/{bot}/token", h.csrf(http.HandlerFunc(h.resetHook)))
+	mux.Handle("POST /t/{team}/ch/{channel}/hooks/{bot}/delete", h.csrf(http.HandlerFunc(h.deleteHook)))
 
 	mux.HandleFunc("GET /admin/users", h.adminUsers)
 	mux.Handle("POST /admin/users/{user}/deactivate", h.csrf(http.HandlerFunc(h.adminDeactivate)))
@@ -269,11 +276,16 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("GET /api/v1/photos/{kind}/{id}/{version}", h.apiPhoto)
 	mux.HandleFunc("POST /api/v1/photo", h.apiSetPhoto)
 	mux.HandleFunc("GET /api/v2/socket", h.apiSocket)
+	mux.HandleFunc("GET /api/v2/info", h.apiInfo)
+	mux.HandleFunc("GET /api/v2/photos/{kind}/{id}/{version}", h.apiPhoto)
+	mux.HandleFunc("POST /api/v2/photo", h.apiSetPhoto)
 	mux.HandleFunc("POST /api/v2/files", h.apiUpload)
 	mux.HandleFunc("GET /api/v2/files/{id}", h.apiDownload)
 	mux.HandleFunc("GET /api/v2/previews/{id}", h.apiLinkImage)
 	mux.HandleFunc("POST /api/v2/teams/{team}/photo", h.apiSetTeamPhoto)
 	mux.HandleFunc("POST /api/v2/bot/{method...}", h.botAPI)
+	// Incoming webhooks: the token is the credential, so no CSRF check.
+	mux.HandleFunc("POST /hooks/{token}", h.postHook)
 
 	return h.recover(h.headers(h.throttle(mux)))
 }

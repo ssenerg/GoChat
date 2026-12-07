@@ -3,7 +3,9 @@
 A bot is a GoChat account that a program signs in to with a token. It
 receives the messages meant for it as updates and answers with the same calls
 the apps make. This guide takes a bot from nothing to production;
-[protocol.md](protocol.md#bots) is the specification it leans on.
+[protocol.md](protocol.md#bots) is the specification it leans on. To only
+post to a channel, from CI or monitoring, an
+[incoming webhook](#incoming-webhooks) needs no program of its own.
 
 - [Making a bot](#making-a-bot)
 - [A first call](#a-first-call)
@@ -11,6 +13,7 @@ the apps make. This guide takes a bot from nothing to production;
 - [Commands](#commands)
 - [Buttons](#buttons)
 - [Writing to a person first](#writing-to-a-person-first)
+- [Incoming webhooks](#incoming-webhooks)
 - [What a bot sees](#what-a-bot-sees)
 - [Errors](#errors)
 - [Limits](#limits)
@@ -319,6 +322,58 @@ writes back that way.
 Write to people who asked for it, or who expect it: a bot that writes
 uninvited gets blocked.
 
+## Incoming webhooks
+
+An incoming webhook is a secret URL that posts to one channel. Behind it is
+a bot of yours that only posts there: it has the bot's badge, people block
+and report it as any bot, and it goes when you delete it or your account.
+
+1. Open the channel's settings (the gear in its header) and, under
+   **Incoming webhooks**, give it a name and, if you like, a picture, then
+   press **Create webhook**. Any member may make one for a public channel;
+   a private channel's admins only. You must also be able to invite people
+   to its team, which its bot joins.
+2. The page shows its URL once, `https://<server>/hooks/h_...`. The server
+   keeps only the token's hash: a lost URL cannot be shown again, only
+   reset. Whoever holds the URL posts as the webhook, so keep it with your
+   other secrets, such as in your CI's.
+3. The same place lists the channel's webhooks; their makers **Reset URL**,
+   which stops the old one at once, and **Delete** them. **Settings → Bots**
+   lists yours too.
+
+Post JSON to it, no other header needed:
+
+```sh
+curl -sS -X POST "$GOCHAT_HOOK_URL" -H "Content-Type: application/json" \
+  -d '{
+    "text": "Build 1042 of main passed.",
+    "username": "CI",
+    "markup": {"rows": [{"buttons": [
+      {"text": "Logs", "url": "https://ci.example.com/builds/1042"}
+    ]}]}
+  }'
+```
+
+```json
+{"ok":true}
+```
+
+- `text` is the message, up to 16000 characters, mentions and links
+  included. It is required.
+- `username`, optional, up to 64 characters, is shown as the message's
+  author in place of the webhook's name, still with the bot's badge. The
+  apps show the webhook's name.
+- `markup`, optional, puts [buttons](#buttons) under it, links only: a
+  button with `callback_data` answers 400, since nothing would answer a
+  press.
+
+Errors come as the Bot API's, `{"ok": false, "error_code": ..., "description": ...}`:
+404 for a URL that is not, or no longer, a webhook's; 400 for a request
+that is not valid; 409 once the channel is archived or the webhook's bot
+was removed from it, which a new webhook mends; and 429 with
+`Retry-After` past its [limits](#limits). Retry 429 and 5xx after a wait.
+Proxies and CI logs that print URLs print the token: keep it out of them.
+
 ## What a bot sees
 
 A bot starts in **privacy mode**. From its channels it receives:
@@ -395,7 +450,8 @@ These are the defaults; a server's operator may change them.
 | A webhook | 10 seconds to answer (`services.bots.webhook_timeout`); retries up to 5 minutes apart (`webhook_retry_max`) |
 | Updates kept | a week (`services.updates.retention`) |
 | New direct conversations | 30 an hour per bot (`services.directory.max_bot_conversations_per_hour`) |
-| Bots | 20 per owner (`services.bots.max_per_owner`) |
+| Bots | 20 per owner, incoming webhooks included (`services.bots.max_per_owner`) |
+| An incoming webhook | a post a second, in bursts of 20, per webhook on each web gateway; and the posting limit above |
 
 A bot that makes calls in bursts over the socket paces them itself:
 `pkg/gochat` sends each call as it is made.

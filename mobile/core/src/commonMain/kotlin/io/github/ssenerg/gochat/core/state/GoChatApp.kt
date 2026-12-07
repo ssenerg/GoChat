@@ -220,6 +220,11 @@ class GoChatApp(
     suspend fun verify(code: String): String? {
         val st = _state.value as? AppState.Verifying ?: return null
         val api = api(st.server)
+        // As every sign-in does; it also finds where the server keeps photos.
+        tooOld(api)?.let {
+            api.client.close()
+            return it
+        }
         return try {
             val s = api.verifyMfa(st.mfaToken, code.trim()) ?: return "The server gave no session."
             signedIn(api, st.server, s.token)

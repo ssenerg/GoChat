@@ -220,6 +220,9 @@ message Message {
   // The card of the first link in the message, which the server makes a
   // moment after the post; a MessageEdited brings it.
   LinkPreview link_preview = 15;
+  // The name an incoming webhook gave the message, shown in place of its
+  // author's; empty for most.
+  string author_name = 16;
 }
 
 // LinkPreview is what a linked page says of itself, from its Open Graph or

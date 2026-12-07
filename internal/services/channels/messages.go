@@ -50,6 +50,8 @@ type Post struct {
 	RootID        string
 	Markup        *pb.Markup
 	NoLinkPreview bool
+	// AuthorName is the name an incoming webhook gives its message.
+	AuthorName string
 }
 
 // Edit, Delete and GetMessage name a reply by its RootID as well.

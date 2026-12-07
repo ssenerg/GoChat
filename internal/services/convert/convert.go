@@ -242,6 +242,7 @@ func Message(m *models.Message, author *pb.User, atts []*models.Attachment) *pb.
 		ReplyCount:  int32(m.ReplyCount), //nolint:gosec
 		LastReplyAt: Time(m.LastReplyAt),
 		Pinned:      m.Pinned,
+		AuthorName:  m.AuthorName,
 	}
 	for _, a := range atts {
 		out.Attachments = append(out.Attachments, Attachment(a))

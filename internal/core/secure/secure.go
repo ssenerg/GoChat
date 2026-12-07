@@ -38,6 +38,17 @@ func IsBotToken(s string) bool {
 	return ok && ValidToken(rest)
 }
 
+// hookPrefix starts an incoming webhook's token, which signs nothing in:
+// it only posts.
+const hookPrefix = "h_"
+
+func HookToken() string { return hookPrefix + Token() }
+
+func IsHookToken(s string) bool {
+	rest, ok := strings.CutPrefix(s, hookPrefix)
+	return ok && ValidToken(rest)
+}
+
 // ValidCredential reports whether s is shaped like a session's or a bot's
 // token.
 func ValidCredential(s string) bool { return ValidToken(s) || IsBotToken(s) }

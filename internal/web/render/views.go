@@ -176,6 +176,12 @@ func (v *ChannelView) Manage() bool {
 	return v.Moderator && v.Member && !Conversation(v.Channel)
 }
 
+// Settings reports whether the viewer opens the channel's settings: its
+// managers, and the members of a public channel for its webhooks.
+func (v *ChannelView) Settings() bool {
+	return v.Manage() || (v.Member && v.Channel.GetType() == pb.ChannelType_CHANNEL_TYPE_PUBLIC)
+}
+
 func Title(ch *pb.Channel) string {
 	if ch.Peer != nil {
 		return DisplayName(ch.Peer)

@@ -45,6 +45,9 @@ type DRPCBotServiceClient interface {
 	DeleteBot(ctx context.Context, in *DeleteBotRequest) (*DeleteBotResponse, error)
 	AddBotToTeam(ctx context.Context, in *AddBotToTeamRequest) (*AddBotToTeamResponse, error)
 	ListChannelCommands(ctx context.Context, in *ListChannelCommandsRequest) (*ListChannelCommandsResponse, error)
+	CreateHook(ctx context.Context, in *CreateHookRequest) (*CreateHookResponse, error)
+	ListHooks(ctx context.Context, in *ListHooksRequest) (*ListHooksResponse, error)
+	PostHook(ctx context.Context, in *PostHookRequest) (*PostHookResponse, error)
 	SetCommands(ctx context.Context, in *SetCommandsRequest) (*SetCommandsResponse, error)
 	GetCommands(ctx context.Context, in *GetCommandsRequest) (*GetCommandsResponse, error)
 	AnswerCallback(ctx context.Context, in *AnswerCallbackRequest) (*AnswerCallbackResponse, error)
@@ -127,6 +130,33 @@ func (c *drpcBotServiceClient) ListChannelCommands(ctx context.Context, in *List
 	return out, nil
 }
 
+func (c *drpcBotServiceClient) CreateHook(ctx context.Context, in *CreateHookRequest) (*CreateHookResponse, error) {
+	out := new(CreateHookResponse)
+	err := c.cc.Invoke(ctx, "/gochat.v1.BotService/CreateHook", drpcEncoding_File_gochat_v1_bots_proto{}, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *drpcBotServiceClient) ListHooks(ctx context.Context, in *ListHooksRequest) (*ListHooksResponse, error) {
+	out := new(ListHooksResponse)
+	err := c.cc.Invoke(ctx, "/gochat.v1.BotService/ListHooks", drpcEncoding_File_gochat_v1_bots_proto{}, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *drpcBotServiceClient) PostHook(ctx context.Context, in *PostHookRequest) (*PostHookResponse, error) {
+	out := new(PostHookResponse)
+	err := c.cc.Invoke(ctx, "/gochat.v1.BotService/PostHook", drpcEncoding_File_gochat_v1_bots_proto{}, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *drpcBotServiceClient) SetCommands(ctx context.Context, in *SetCommandsRequest) (*SetCommandsResponse, error) {
 	out := new(SetCommandsResponse)
 	err := c.cc.Invoke(ctx, "/gochat.v1.BotService/SetCommands", drpcEncoding_File_gochat_v1_bots_proto{}, in, out)
@@ -198,6 +228,9 @@ type DRPCBotServiceServer interface {
 	DeleteBot(context.Context, *DeleteBotRequest) (*DeleteBotResponse, error)
 	AddBotToTeam(context.Context, *AddBotToTeamRequest) (*AddBotToTeamResponse, error)
 	ListChannelCommands(context.Context, *ListChannelCommandsRequest) (*ListChannelCommandsResponse, error)
+	CreateHook(context.Context, *CreateHookRequest) (*CreateHookResponse, error)
+	ListHooks(context.Context, *ListHooksRequest) (*ListHooksResponse, error)
+	PostHook(context.Context, *PostHookRequest) (*PostHookResponse, error)
 	SetCommands(context.Context, *SetCommandsRequest) (*SetCommandsResponse, error)
 	GetCommands(context.Context, *GetCommandsRequest) (*GetCommandsResponse, error)
 	AnswerCallback(context.Context, *AnswerCallbackRequest) (*AnswerCallbackResponse, error)
@@ -237,6 +270,18 @@ func (s *DRPCBotServiceUnimplementedServer) ListChannelCommands(context.Context,
 	return nil, drpcerr.WithCode(errors.New("Unimplemented"), drpcerr.Unimplemented)
 }
 
+func (s *DRPCBotServiceUnimplementedServer) CreateHook(context.Context, *CreateHookRequest) (*CreateHookResponse, error) {
+	return nil, drpcerr.WithCode(errors.New("Unimplemented"), drpcerr.Unimplemented)
+}
+
+func (s *DRPCBotServiceUnimplementedServer) ListHooks(context.Context, *ListHooksRequest) (*ListHooksResponse, error) {
+	return nil, drpcerr.WithCode(errors.New("Unimplemented"), drpcerr.Unimplemented)
+}
+
+func (s *DRPCBotServiceUnimplementedServer) PostHook(context.Context, *PostHookRequest) (*PostHookResponse, error) {
+	return nil, drpcerr.WithCode(errors.New("Unimplemented"), drpcerr.Unimplemented)
+}
+
 func (s *DRPCBotServiceUnimplementedServer) SetCommands(context.Context, *SetCommandsRequest) (*SetCommandsResponse, error) {
 	return nil, drpcerr.WithCode(errors.New("Unimplemented"), drpcerr.Unimplemented)
 }
@@ -267,7 +312,7 @@ func (s *DRPCBotServiceUnimplementedServer) ConfirmUpdates(context.Context, *Con
 
 type DRPCBotServiceDescription struct{}
 
-func (DRPCBotServiceDescription) NumMethods() int { return 14 }
+func (DRPCBotServiceDescription) NumMethods() int { return 17 }
 
 func (DRPCBotServiceDescription) Method(n int) (string, drpc.Encoding, drpc.Receiver, interface{}, bool) {
 	switch n {
@@ -335,6 +380,33 @@ func (DRPCBotServiceDescription) Method(n int) (string, drpc.Encoding, drpc.Rece
 					)
 			}, DRPCBotServiceServer.ListChannelCommands, true
 	case 7:
+		return "/gochat.v1.BotService/CreateHook", drpcEncoding_File_gochat_v1_bots_proto{},
+			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
+				return srv.(DRPCBotServiceServer).
+					CreateHook(
+						ctx,
+						in1.(*CreateHookRequest),
+					)
+			}, DRPCBotServiceServer.CreateHook, true
+	case 8:
+		return "/gochat.v1.BotService/ListHooks", drpcEncoding_File_gochat_v1_bots_proto{},
+			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
+				return srv.(DRPCBotServiceServer).
+					ListHooks(
+						ctx,
+						in1.(*ListHooksRequest),
+					)
+			}, DRPCBotServiceServer.ListHooks, true
+	case 9:
+		return "/gochat.v1.BotService/PostHook", drpcEncoding_File_gochat_v1_bots_proto{},
+			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
+				return srv.(DRPCBotServiceServer).
+					PostHook(
+						ctx,
+						in1.(*PostHookRequest),
+					)
+			}, DRPCBotServiceServer.PostHook, true
+	case 10:
 		return "/gochat.v1.BotService/SetCommands", drpcEncoding_File_gochat_v1_bots_proto{},
 			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
 				return srv.(DRPCBotServiceServer).
@@ -343,7 +415,7 @@ func (DRPCBotServiceDescription) Method(n int) (string, drpc.Encoding, drpc.Rece
 						in1.(*SetCommandsRequest),
 					)
 			}, DRPCBotServiceServer.SetCommands, true
-	case 8:
+	case 11:
 		return "/gochat.v1.BotService/GetCommands", drpcEncoding_File_gochat_v1_bots_proto{},
 			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
 				return srv.(DRPCBotServiceServer).
@@ -352,7 +424,7 @@ func (DRPCBotServiceDescription) Method(n int) (string, drpc.Encoding, drpc.Rece
 						in1.(*GetCommandsRequest),
 					)
 			}, DRPCBotServiceServer.GetCommands, true
-	case 9:
+	case 12:
 		return "/gochat.v1.BotService/AnswerCallback", drpcEncoding_File_gochat_v1_bots_proto{},
 			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
 				return srv.(DRPCBotServiceServer).
@@ -361,7 +433,7 @@ func (DRPCBotServiceDescription) Method(n int) (string, drpc.Encoding, drpc.Rece
 						in1.(*AnswerCallbackRequest),
 					)
 			}, DRPCBotServiceServer.AnswerCallback, true
-	case 10:
+	case 13:
 		return "/gochat.v1.BotService/SetWebhook", drpcEncoding_File_gochat_v1_bots_proto{},
 			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
 				return srv.(DRPCBotServiceServer).
@@ -370,7 +442,7 @@ func (DRPCBotServiceDescription) Method(n int) (string, drpc.Encoding, drpc.Rece
 						in1.(*SetWebhookRequest),
 					)
 			}, DRPCBotServiceServer.SetWebhook, true
-	case 11:
+	case 14:
 		return "/gochat.v1.BotService/DeleteWebhook", drpcEncoding_File_gochat_v1_bots_proto{},
 			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
 				return srv.(DRPCBotServiceServer).
@@ -379,7 +451,7 @@ func (DRPCBotServiceDescription) Method(n int) (string, drpc.Encoding, drpc.Rece
 						in1.(*DeleteWebhookRequest),
 					)
 			}, DRPCBotServiceServer.DeleteWebhook, true
-	case 12:
+	case 15:
 		return "/gochat.v1.BotService/GetWebhookInfo", drpcEncoding_File_gochat_v1_bots_proto{},
 			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
 				return srv.(DRPCBotServiceServer).
@@ -388,7 +460,7 @@ func (DRPCBotServiceDescription) Method(n int) (string, drpc.Encoding, drpc.Rece
 						in1.(*GetWebhookInfoRequest),
 					)
 			}, DRPCBotServiceServer.GetWebhookInfo, true
-	case 13:
+	case 16:
 		return "/gochat.v1.BotService/ConfirmUpdates", drpcEncoding_File_gochat_v1_bots_proto{},
 			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
 				return srv.(DRPCBotServiceServer).
@@ -540,6 +612,66 @@ func (x *drpcBotService_ListChannelCommandsStream) GetStream() drpc.Stream {
 }
 
 func (x *drpcBotService_ListChannelCommandsStream) SendAndClose(m *ListChannelCommandsResponse) error {
+	if err := x.MsgSend(m, drpcEncoding_File_gochat_v1_bots_proto{}); err != nil {
+		return err
+	}
+	return x.CloseSend()
+}
+
+type DRPCBotService_CreateHookStream interface {
+	drpc.Stream
+	SendAndClose(*CreateHookResponse) error
+}
+
+type drpcBotService_CreateHookStream struct {
+	drpc.Stream
+}
+
+func (x *drpcBotService_CreateHookStream) GetStream() drpc.Stream {
+	return x.Stream
+}
+
+func (x *drpcBotService_CreateHookStream) SendAndClose(m *CreateHookResponse) error {
+	if err := x.MsgSend(m, drpcEncoding_File_gochat_v1_bots_proto{}); err != nil {
+		return err
+	}
+	return x.CloseSend()
+}
+
+type DRPCBotService_ListHooksStream interface {
+	drpc.Stream
+	SendAndClose(*ListHooksResponse) error
+}
+
+type drpcBotService_ListHooksStream struct {
+	drpc.Stream
+}
+
+func (x *drpcBotService_ListHooksStream) GetStream() drpc.Stream {
+	return x.Stream
+}
+
+func (x *drpcBotService_ListHooksStream) SendAndClose(m *ListHooksResponse) error {
+	if err := x.MsgSend(m, drpcEncoding_File_gochat_v1_bots_proto{}); err != nil {
+		return err
+	}
+	return x.CloseSend()
+}
+
+type DRPCBotService_PostHookStream interface {
+	drpc.Stream
+	SendAndClose(*PostHookResponse) error
+}
+
+type drpcBotService_PostHookStream struct {
+	drpc.Stream
+}
+
+func (x *drpcBotService_PostHookStream) GetStream() drpc.Stream {
+	return x.Stream
+}
+
+func (x *drpcBotService_PostHookStream) SendAndClose(m *PostHookResponse) error {
 	if err := x.MsgSend(m, drpcEncoding_File_gochat_v1_bots_proto{}); err != nil {
 		return err
 	}
