@@ -412,12 +412,13 @@ func TestASignInRacingAPasswordChangeFails(t *testing.T) {
 		t.Fatalf("%d sessions outlived the change", len(list))
 	}
 	// A change that keeps the password, as another sign-in's rehash, stands.
+	carol := f.user("carol", models.SystemRoleUser)
 	f.repo.racing = func() {
 		f.repo.mu.Lock()
-		f.repo.users[bob.ID].PasswordHash = password.Hash("bob-password", testPassword)
+		f.repo.users[carol.ID].PasswordHash = password.Hash("carol-password", testPassword)
 		f.repo.mu.Unlock()
 	}
-	f.login(bob, "10.0.0.2")
+	f.login(carol, "10.0.0.3")
 }
 
 func TestRevocationsForgetDevices(t *testing.T) {
