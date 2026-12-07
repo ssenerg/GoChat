@@ -81,13 +81,15 @@ func TestBotAPIWantsABotToken(t *testing.T) {
 			t.Errorf("token %q: %d %+v", token, w.Code, reply)
 		}
 	}
-	r := httptest.NewRequest(http.MethodPost, "/api/v2/bot/nope", nil)
-	r.SetPathValue("method", "nope")
-	r.Header.Set("Authorization", "Bearer "+secure.BotToken())
-	w := httptest.NewRecorder()
-	h.botAPI(w, r)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("an unknown method: %d", w.Code)
+	for _, method := range []string{"nope", "gochat.v1.AuthService/Login", "gochat.v1.AuthService/SignUp", "gochat.v1.AuthService/GetSignupInfo"} {
+		r := httptest.NewRequest(http.MethodPost, "/api/v2/bot/"+method, strings.NewReader("{}"))
+		r.SetPathValue("method", method)
+		r.Header.Set("Authorization", "Bearer "+secure.BotToken())
+		w := httptest.NewRecorder()
+		h.botAPI(w, r)
+		if w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d", method, w.Code)
+		}
 	}
 }
 

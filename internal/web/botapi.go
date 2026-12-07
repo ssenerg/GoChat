@@ -135,7 +135,9 @@ func (h *Handler) botAPI(w http.ResponseWriter, r *http.Request) {
 		full = method
 	}
 	m, ok := apiMethods[full]
-	if method != "getUpdates" && !ok {
+	// A bot never signs in: the server would take a made-up token for
+	// anonymous, and these calls have their own rate limit.
+	if method != "getUpdates" && (!ok || m.limited || anonymousCalls[full]) {
 		h.botFail(w, r, ierrors.New(ierrors.CodeUnimplemented, "no such method"))
 		return
 	}

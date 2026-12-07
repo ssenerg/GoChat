@@ -118,7 +118,9 @@ func (r *Repository) DeleteOrphan(ctx context.Context, id gocql.UUID) (bool, err
 		return false, err
 	}
 	row := make(map[string]any)
-	q := r.query(ctx, "DELETE FROM attachments WHERE id = ? IF message_id = null", id)
+	// The channel_id condition fails on a row deleted meanwhile, which
+	// message_id = null alone would pass, releasing the quota twice.
+	q := r.query(ctx, "DELETE FROM attachments WHERE id = ? IF message_id = null AND channel_id = ?", id, a.ChannelID)
 	applied, err := q.MapScanCAS(row)
 	q.Release()
 	if err != nil {

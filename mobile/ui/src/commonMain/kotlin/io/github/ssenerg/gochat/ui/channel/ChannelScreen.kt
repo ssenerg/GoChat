@@ -188,6 +188,7 @@ fun ChannelScreen(session: ChatSession, channelId: String) {
                     },
                     onTyping = { session.typing(channelId) },
                     upload = { name, bytes, voice, duration -> session.upload(channelId, name, bytes, voice, duration) },
+                    inSession = { work -> session.launch(work) },
                     commands = { prefix -> session.commands(channelId, prefix) },
                 )
             }

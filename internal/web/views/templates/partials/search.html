@@ -25,7 +25,7 @@
 {{end}}
 
 {{define "hit"}}
-<a class="hit" href="{{.URL}}" hx-get="{{.URL}}" hx-target="#main" hx-push-url="true">
+<a class="hit" href="{{.URL}}" hx-get="{{.URL}}" hx-target="#main" hx-swap="innerHTML" hx-push-url="true">
   <span class="hit-where">
     {{if isConversation .Channel}}{{icon "members"}}{{else if isPrivate .Channel}}{{icon "lock"}}{{else}}{{icon "hash"}}{{end}}
     <span class="hit-channel">{{.Where}}</span>{{if .Message.RootId}}<span class="hit-thread">{{icon "reply"}}In a thread</span>{{end}}

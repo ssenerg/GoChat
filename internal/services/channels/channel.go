@@ -1139,31 +1139,38 @@ func (a *channel) dropAttachments(attIDs []gocql.UUID) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		atts, err := a.Repo.GetAttachments(ctx, attIDs)
-		if err != nil {
-			a.Logger.Warn("failed to read attachments to delete", zap.Error(err))
-			return
-		}
-		for _, att := range atts {
-			if att.ChannelID != a.id {
-				continue
-			}
-			// The row goes first: a row left without its object would fail
-			// every download, an object left without its row is pended.
-			if err := a.Repo.DeleteAttachment(ctx, att); err != nil {
-				a.Logger.Warn("failed to delete attachment", zap.String("attachment", att.ID.String()), zap.Error(err))
-				continue
-			}
-			if err := a.Storage.Delete(ctx, att.ObjectKey); err != nil {
-				a.Logger.Warn("failed to delete attachment object", zap.String("attachment", att.ID.String()), zap.Error(err))
-				if err := a.Repo.PendObject(ctx, att.ID, att.ObjectKey, time.Now().UTC()); err != nil {
-					a.Logger.Error("an attachment object is left in storage", zap.String("key", att.ObjectKey), zap.Error(err))
-				}
-			}
+		for start := 0; start < len(attIDs); start += 100 {
+			a.dropAttachmentRows(attIDs[start:min(start+100, len(attIDs))])
 		}
 	}()
+}
+
+// dropAttachmentRows deletes up to 100 attachments and their objects.
+func (a *channel) dropAttachmentRows(attIDs []gocql.UUID) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	atts, err := a.Repo.GetAttachments(ctx, attIDs)
+	if err != nil {
+		a.Logger.Warn("failed to read attachments to delete", zap.Error(err))
+		return
+	}
+	for _, att := range atts {
+		if att.ChannelID != a.id {
+			continue
+		}
+		// The row goes first: a row left without its object would fail
+		// every download, an object left without its row is pended.
+		if err := a.Repo.DeleteAttachment(ctx, att); err != nil {
+			a.Logger.Warn("failed to delete attachment", zap.String("attachment", att.ID.String()), zap.Error(err))
+			continue
+		}
+		if err := a.Storage.Delete(ctx, att.ObjectKey); err != nil {
+			a.Logger.Warn("failed to delete attachment object", zap.String("attachment", att.ID.String()), zap.Error(err))
+			if err := a.Repo.PendObject(ctx, att.ID, att.ObjectKey, time.Now().UTC()); err != nil {
+				a.Logger.Error("an attachment object is left in storage", zap.String("key", att.ObjectKey), zap.Error(err))
+			}
+		}
+	}
 }
 
 func orderAttachments(order []gocql.UUID, atts []*models.Attachment) []*models.Attachment {
@@ -1523,6 +1530,9 @@ func (a *channel) leave(msg Leave) (Done, error) {
 	}
 	ctx, cancel := a.ctx()
 	defer cancel()
+	if err := a.dropOwnBots(ctx, msg.P.UserID); err != nil {
+		return Done{}, err
+	}
 	if err := a.removeLocal(ctx, msg.P.UserID); err != nil {
 		return Done{}, err
 	}
@@ -1600,11 +1610,37 @@ func (a *channel) removeMember(msg RemoveMember) (Done, error) {
 			return Done{}, ierrors.FailedPrecondition("every team member stays in this channel")
 		}
 	}
+	if err := a.dropOwnBots(ctx, msg.UserID); err != nil {
+		return Done{}, err
+	}
 	if err := a.removeLocal(ctx, msg.UserID); err != nil {
 		return Done{}, err
 	}
 	a.left(msg.UserID, false)
 	return Done{}, nil
+}
+
+// dropOwnBots takes owner's bots out of a private channel owner is leaving,
+// as a team does: owner would read it through them. They go first, so a
+// failure leaves owner in to try again.
+func (a *channel) dropOwnBots(ctx context.Context, owner gocql.UUID) error {
+	if a.ch.Kind != models.ChannelPrivate || len(a.bots) == 0 {
+		return nil
+	}
+	bots, err := a.Repo.ListBotIDs(ctx, owner)
+	if err != nil {
+		return err
+	}
+	for _, bot := range bots {
+		if _, ok := a.bots[bot]; !ok {
+			continue
+		}
+		if err := a.removeLocal(ctx, bot); err != nil {
+			return err
+		}
+		a.left(bot, false)
+	}
+	return nil
 }
 
 func (a *channel) listMembers(c *actor.Context, msg Members) error {

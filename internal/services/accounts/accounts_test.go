@@ -639,10 +639,18 @@ func TestIdleSessionsEnd(t *testing.T) {
 // longer than the one before, so a racing confirmation writes last.
 type totpRepo struct {
 	Repo
-	mu       sync.Mutex
-	user     models.User
-	codes    [][]byte
-	replaced int
+	mu        sync.Mutex
+	user      models.User
+	codes     [][]byte
+	replaced  int
+	signedOut int
+}
+
+func (r *totpRepo) DeleteUserSessions(context.Context, gocql.UUID, []byte) ([][]byte, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.signedOut++
+	return nil, nil
 }
 
 func (r *totpRepo) GetUser(context.Context, gocql.UUID) (*models.User, error) {
@@ -721,5 +729,8 @@ func TestConfirmShowsTheStoredCodes(t *testing.T) {
 	}
 	if _, err := lockTOTP(context.Background(), w, p, ConfirmTOTP{P: p, Code: code}, w.confirmTOTP); !ierrors.Is(err, ierrors.CodeFailedPrecondition) {
 		t.Fatalf("confirming again: %v", err)
+	}
+	if repo.signedOut != 1 {
+		t.Fatalf("enabling signed out the other sessions %d times", repo.signedOut)
 	}
 }
