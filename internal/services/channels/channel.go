@@ -566,6 +566,9 @@ func (a *channel) post(msg Post) (*pb.Message, error) {
 		Markup:        markup,
 		NoLinkPreview: msg.NoLinkPreview,
 	}
+	if msg.P.Bot {
+		m.AuthorName = msg.AuthorName
+	}
 	for i, att := range atts {
 		ok, err := a.Repo.ClaimAttachment(ctx, att, id)
 		if err == nil && !ok {

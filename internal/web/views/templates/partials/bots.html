@@ -12,9 +12,12 @@
 <ul class="list bots">
   {{range .List}}
   <li>
-    <div class="person">{{template "avatar" (dict "User" .User "Size" "sm")}}<span><strong>{{name .User}}</strong> <span class="badge bot">Bot</span> <small class="muted">@{{.User.Username}}{{if .SeesAll}} · sees every message{{end}}</small>{{with .Description}}<br><small class="muted">{{.}}</small>{{end}}</span></div>
+    <div class="person">{{template "avatar" (dict "User" .User "Size" "sm")}}<span><strong>{{name .User}}</strong> <span class="badge bot">Bot</span> <small class="muted">@{{.User.Username}}{{if .SeesAll}} · sees every message{{end}}{{if .HookChannelId}} · incoming webhook{{end}}</small>{{with .Description}}<br><small class="muted">{{.}}</small>{{end}}</span></div>
     <details class="bot-manage">
       <summary class="btn sm">Manage</summary>
+      {{if .HookChannelId}}
+      <p class="muted">An incoming webhook: its channel's settings reset its URL.</p>
+      {{else}}
       <form hx-post="/settings/bots/{{.User.Id}}" hx-target="#bots" class="stack">
         <label>Display name<input name="display_name" maxlength="64" required value="{{.User.DisplayName}}"></label>
         <label>Description<textarea name="description" maxlength="512" rows="2">{{.Description}}</textarea></label>
@@ -28,8 +31,9 @@
       </form>
       {{end}}
       {{with .WebhookUrl}}<p class="muted">Its updates go to {{.}}.</p>{{end}}
+      {{end}}
       <div class="row">
-        <button class="btn" hx-post="/settings/bots/{{.User.Id}}/token" hx-target="#bots" hx-confirm="Reset the token of @{{.User.Username}}? The old one stops working at once.">Reset token</button>
+        {{if not .HookChannelId}}<button class="btn" hx-post="/settings/bots/{{.User.Id}}/token" hx-target="#bots" hx-confirm="Reset the token of @{{.User.Username}}? The old one stops working at once.">Reset token</button>{{end}}
         <button class="btn danger" hx-post="/settings/bots/{{.User.Id}}/delete" hx-target="#bots" hx-confirm="Delete @{{.User.Username}}? Its messages stay.">Delete</button>
       </div>
     </details>

@@ -170,3 +170,39 @@ func (s *botService) ConfirmUpdates(ctx context.Context, req *pb.ConfirmUpdatesR
 	}
 	return &pb.ConfirmUpdatesResponse{}, nil
 }
+
+func (s *botService) CreateHook(ctx context.Context, req *pb.CreateHookRequest) (*pb.CreateHookResponse, error) {
+	p, err := Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res, err := actors.Ask[*bots.CreatedHook](ctx, s.sys.Engine, s.sys.Bots, bots.CreateHook{
+		P: p, ChannelID: req.ChannelId, Name: req.Name, Photo: req.Photo,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &pb.CreateHookResponse{Hook: res.Hook, Token: res.Token}, nil
+}
+
+func (s *botService) ListHooks(ctx context.Context, req *pb.ListHooksRequest) (*pb.ListHooksResponse, error) {
+	p, err := Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := actors.Ask[[]*pb.Hook](ctx, s.sys.Engine, s.sys.Bots, bots.ListHooks{P: p, ChannelID: req.ChannelId})
+	if err != nil {
+		return nil, err
+	}
+	return &pb.ListHooksResponse{Hooks: list}, nil
+}
+
+// PostHook takes its token as its credential, with or without a session.
+func (s *botService) PostHook(ctx context.Context, req *pb.PostHookRequest) (*pb.PostHookResponse, error) {
+	if _, err := actors.Ask[bots.Done](ctx, s.sys.Engine, s.sys.Bots, bots.PostHook{
+		Token: req.Token, Text: req.Text, Username: req.Username, Markup: req.Markup,
+	}); err != nil {
+		return nil, err
+	}
+	return &pb.PostHookResponse{}, nil
+}

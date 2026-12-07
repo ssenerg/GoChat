@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +26,57 @@ import (
 var (
 	botTokenRe = regexp.MustCompile(`<code>(b_[A-Za-z0-9_-]+)</code>`)
 	botIDRe    = regexp.MustCompile(`/settings/bots/([0-9a-f-]{36})/team`)
+	hookURLRe  = regexp.MustCompile(`<code>https?://[^<]*/hooks/(h_[A-Za-z0-9_-]+)</code>`)
+	hookIDRe   = regexp.MustCompile(`/hooks/([0-9a-f-]{36})/token`)
 )
+
+// hookExample is the guide's incoming webhook example, as written.
+func hookExample(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("../../docs/bots.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(string(b), "## Incoming webhooks")
+	_, rest, ok := strings.Cut(rest, "```sh\n")
+	block, _, _ := strings.Cut(rest, "```")
+	if !ok || !strings.Contains(block, "curl") {
+		t.Fatal("the guide has no incoming webhook example")
+	}
+	return block
+}
+
+// postHook posts body to an incoming webhook, with no cookie.
+func postHook(t *testing.T, token, body string) (*http.Response, botReply) {
+	t.Helper()
+	res, err := http.Post(baseURL+"/hooks/"+token, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	out, _ := io.ReadAll(res.Body)
+	var r botReply
+	if err := json.Unmarshal(out, &r); err != nil {
+		t.Fatalf("hook: %d %q", res.StatusCode, out)
+	}
+	return res, r
+}
+
+// postHookPatiently posts as postHook does, waiting out the hook's rate
+// limit, which is checked before the token.
+func postHookPatiently(t *testing.T, token, body string) (*http.Response, botReply) {
+	t.Helper()
+	for range 5 {
+		res, r := postHook(t, token, body)
+		if res.StatusCode != http.StatusTooManyRequests {
+			return res, r
+		}
+		wait, _ := strconv.Atoi(res.Header.Get("Retry-After"))
+		time.Sleep(time.Duration(max(wait, 1)) * time.Second)
+	}
+	t.Fatal("the hook stayed limited")
+	return nil, botReply{}
+}
 
 // botNext waits for the bot's next update that matches.
 func botNext(t *testing.T, c *gochat.Client, what string, match func(*pb.Event) bool) *pb.Event {
@@ -364,6 +417,82 @@ func testBots(t *testing.T, admin *client, adminWS *socket, teamID, town string,
 		}
 		if status, _ := botHTTP(t, token, "getMe", struct{}{}); status != http.StatusUnauthorized {
 			t.Fatalf("a deleted bot's token: %d", status)
+		}
+	})
+
+	step("an incoming webhook posts to its channel", func(t *testing.T) {
+		hooks := "/t/" + teamName + "/ch/" + town + "/hooks"
+		var form bytes.Buffer
+		mw := multipart.NewWriter(&form)
+		_ = mw.WriteField("name", "CI "+tag)
+		_ = mw.Close()
+		_, page := admin.do(http.MethodPost, hooks, &form, mw.FormDataContentType(), true)
+		um, im := hookURLRe.FindStringSubmatch(page), hookIDRe.FindStringSubmatch(page)
+		if um == nil || im == nil {
+			t.Fatalf("creating a webhook showed no URL: %s", page)
+		}
+		hook, hookID := um[1], im[1]
+		if _, list := admin.do(http.MethodGet, hooks, nil, "", true); !strings.Contains(list, "CI "+tag) {
+			t.Fatalf("the channel lists no webhook: %s", list)
+		}
+
+		res, r := postHook(t, hook, `{"text": "build `+tag+` passed", "username": "Deploys `+tag+`", "markup": {"rows": [{"buttons": [{"text": "Logs", "url": "https://ci.example.com/`+tag+`"}]}]}}`)
+		if res.StatusCode != http.StatusOK || !r.OK {
+			t.Fatalf("post: %d %+v", res.StatusCode, r)
+		}
+		adminWS.expect(10*time.Second, "build "+tag+" passed", "Deploys "+tag, `badge bot`, "https://ci.example.com/"+tag)
+
+		if _, err := exec.LookPath("curl"); err == nil {
+			cmd := exec.CommandContext(ctx, "sh", "-c", hookExample(t))
+			cmd.Env = append(os.Environ(), "GOCHAT_HOOK_URL="+baseURL+"/hooks/"+hook)
+			out, err := cmd.CombinedOutput()
+			if err != nil || strings.TrimSpace(string(out)) != `{"ok":true}` {
+				t.Fatalf("the guide's example: %v %s", err, out)
+			}
+			adminWS.expect(10*time.Second, "Build 1042 of main passed.", ">CI<", "https://ci.example.com/builds/1042")
+		}
+
+		if res, r := postHook(t, hook, `{"text": "retry?", "markup": {"rows": [{"buttons": [{"text": "Retry", "callback_data": "retry"}]}]}}`); res.StatusCode != http.StatusBadRequest || r.OK || r.ErrorCode != http.StatusBadRequest {
+			t.Fatalf("a callback button: %d %+v", res.StatusCode, r)
+		}
+		// Empty posts are refused, and spend the hook's budget all the same.
+		limited := false
+		for range 30 {
+			res, r := postHook(t, hook, `{"text": ""}`)
+			if res.StatusCode == http.StatusTooManyRequests {
+				if res.Header.Get("Retry-After") == "" || r.ErrorCode != http.StatusTooManyRequests {
+					t.Fatalf("a refusal without Retry-After: %+v", r)
+				}
+				limited = true
+				break
+			}
+			if res.StatusCode != http.StatusBadRequest {
+				t.Fatalf("an empty post: %d %+v", res.StatusCode, r)
+			}
+		}
+		if !limited {
+			t.Fatal("the hook was never limited")
+		}
+
+		_, page = admin.hx(hooks+"/"+hookID+"/token", url.Values{})
+		um = hookURLRe.FindStringSubmatch(page)
+		if um == nil {
+			t.Fatalf("the reset showed no URL: %s", page)
+		}
+		if res, _ := postHookPatiently(t, hook, `{"text": "old"}`); res.StatusCode != http.StatusNotFound {
+			t.Fatalf("the old URL: %d", res.StatusCode)
+		}
+		hook = um[1]
+		if res, r := postHook(t, hook, `{"text": "reset `+tag+`"}`); res.StatusCode != http.StatusOK || !r.OK {
+			t.Fatalf("the new URL: %d %+v", res.StatusCode, r)
+		}
+		adminWS.expect(10*time.Second, "reset "+tag, "CI "+tag)
+
+		if _, page := admin.hx(hooks+"/"+hookID+"/delete", url.Values{}); !strings.Contains(page, "was deleted") {
+			t.Fatalf("delete: %s", page)
+		}
+		if res, _ := postHookPatiently(t, hook, `{"text": "deleted"}`); res.StatusCode != http.StatusNotFound {
+			t.Fatalf("a deleted webhook: %d", res.StatusCode)
 		}
 	})
 }

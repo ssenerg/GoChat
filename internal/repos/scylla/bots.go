@@ -6,11 +6,12 @@ import (
 
 	"github.com/gocql/gocql"
 
+	"github.com/ssenerg/gochat/internal/core/ids"
 	"github.com/ssenerg/gochat/internal/core/models"
 	ierrors "github.com/ssenerg/gochat/internal/errors"
 )
 
-const botColumns = "id, owner_id, description, sees_all, commands, token_hash, created_at, webhook_url, webhook_secret, delivered_pts, webhook_error, webhook_error_at"
+const botColumns = "id, owner_id, description, sees_all, commands, token_hash, created_at, webhook_url, webhook_secret, delivered_pts, webhook_error, webhook_error_at, hook_channel"
 
 // CreateBot claims the bot's username, then writes its user, the bot and
 // its token. A bot has no email, password or second factor.
@@ -26,8 +27,13 @@ func (r *Repository) CreateBot(ctx context.Context, u *models.User, b *models.Bo
 	batch := r.batch(ctx, true)
 	batch.Query("INSERT INTO users (id, username, display_name, system_role, deactivated, created_at, updated_at, bot, bot_owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		u.ID, u.Username, u.DisplayName, string(u.Role), false, u.CreatedAt, u.UpdatedAt, true, u.BotOwner)
-	batch.Query("INSERT INTO bots (id, owner_id, description, sees_all, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-		b.ID, b.OwnerID, b.Description, b.SeesAll, b.TokenHash, b.CreatedAt)
+	if ids.IsZero(b.HookChannel) {
+		batch.Query("INSERT INTO bots (id, owner_id, description, sees_all, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+			b.ID, b.OwnerID, b.Description, b.SeesAll, b.TokenHash, b.CreatedAt)
+	} else {
+		batch.Query("INSERT INTO bots (id, owner_id, description, sees_all, token_hash, created_at, hook_channel) VALUES (?, ?, ?, ?, ?, ?, ?)",
+			b.ID, b.OwnerID, b.Description, b.SeesAll, b.TokenHash, b.CreatedAt, b.HookChannel)
+	}
 	batch.Query("INSERT INTO user_bots (owner_id, bot_id) VALUES (?, ?)", b.OwnerID, b.ID)
 	batch.Query("INSERT INTO bot_tokens (token_hash, bot_id) VALUES (?, ?)", b.TokenHash, b.ID)
 	if err := r.execBatch(batch); err != nil {

@@ -1327,7 +1327,10 @@ type Message struct {
 	Markup *Markup `protobuf:"bytes,14,opt,name=markup,proto3" json:"markup,omitempty"`
 	// The card of the first link in the message, which the server makes a
 	// moment after the post; a MessageEdited brings it.
-	LinkPreview   *LinkPreview `protobuf:"bytes,15,opt,name=link_preview,json=linkPreview,proto3" json:"link_preview,omitempty"`
+	LinkPreview *LinkPreview `protobuf:"bytes,15,opt,name=link_preview,json=linkPreview,proto3" json:"link_preview,omitempty"`
+	// The name an incoming webhook gave the message, shown in place of its
+	// author's; empty for most.
+	AuthorName    string `protobuf:"bytes,16,opt,name=author_name,json=authorName,proto3" json:"author_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1465,6 +1468,13 @@ func (x *Message) GetLinkPreview() *LinkPreview {
 		return x.LinkPreview
 	}
 	return nil
+}
+
+func (x *Message) GetAuthorName() string {
+	if x != nil {
+		return x.AuthorName
+	}
+	return ""
 }
 
 // LinkPreview is what a linked page says of itself, from its Open Graph or
@@ -2056,7 +2066,7 @@ const file_gochat_v1_types_proto_rawDesc = "" +
 	"\x04size\x18\x04 \x01(\x03R\x04size\x12\x14\n" +
 	"\x05voice\x18\x05 \x01(\bR\x05voice\x12\x1f\n" +
 	"\vduration_ms\x18\x06 \x01(\rR\n" +
-	"durationMs\"\xe9\x04\n" +
+	"durationMs\"\x8a\x05\n" +
 	"\aMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -2076,7 +2086,9 @@ const file_gochat_v1_types_proto_rawDesc = "" +
 	"\x06pinned\x18\f \x01(\bR\x06pinned\x12\x14\n" +
 	"\x05saved\x18\r \x01(\bR\x05saved\x12)\n" +
 	"\x06markup\x18\x0e \x01(\v2\x11.gochat.v1.MarkupR\x06markup\x129\n" +
-	"\flink_preview\x18\x0f \x01(\v2\x16.gochat.v1.LinkPreviewR\vlinkPreview\"\xd3\x01\n" +
+	"\flink_preview\x18\x0f \x01(\v2\x16.gochat.v1.LinkPreviewR\vlinkPreview\x12\x1f\n" +
+	"\vauthor_name\x18\x10 \x01(\tR\n" +
+	"authorName\"\xd3\x01\n" +
 	"\vLinkPreview\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +

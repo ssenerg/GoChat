@@ -222,6 +222,8 @@ type Message struct {
 	// NoLinkPreview keeps it from having one.
 	LinkPreview   []byte `db:"link_preview"`
 	NoLinkPreview bool   `db:"no_link_preview"`
+	// AuthorName is the name an incoming webhook gave the message.
+	AuthorName string `db:"author_name"`
 }
 
 type Attachment struct {
@@ -278,6 +280,9 @@ type Bot struct {
 	DeliveredPts   int64     `db:"delivered_pts"`
 	WebhookError   string    `db:"webhook_error"`
 	WebhookErrorAt time.Time `db:"webhook_error_at"`
+	// HookChannel is set for an incoming webhook's bot, which only posts
+	// there.
+	HookChannel gocql.UUID `db:"hook_channel"`
 }
 
 // The kinds of an update log's entries: a message's post or edit is kept
