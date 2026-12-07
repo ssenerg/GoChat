@@ -269,10 +269,12 @@ func (v *voice) Receive(c *actor.Context) {
 		v.members.Delete(msg.TeamID)
 	case DropUser:
 		v.members.Delete(msg.TeamID)
+		v.dropTokens(msg.UserID, func(p *pending) bool { return msg.TeamID == (gocql.UUID{}) || p.teamID == msg.TeamID })
 		if st := v.states[msg.UserID]; st != nil && (msg.TeamID == (gocql.UUID{}) || st.teamID == msg.TeamID) {
 			v.remove(st, "removed from the team")
 		}
 	case RevokeSessions:
+		v.dropTokens(msg.UserID, func(p *pending) bool { return msg.All || slices.Contains(msg.SessionIDs, p.gwSession) })
 		if st := v.states[msg.UserID]; st != nil && (msg.All || slices.Contains(msg.SessionIDs, st.gwSession)) {
 			v.remove(st, "signed out")
 		}
@@ -557,11 +559,7 @@ func (v *voice) sweep() {
 	now := time.Now()
 	for hash, p := range v.pending {
 		if now.After(p.expires) {
-			v.forget(hash, p)
-			if rm := v.rooms[p.channelID]; rm != nil {
-				rm.pending--
-			}
-			v.dropIfIdle(p.channelID)
+			v.unpend(hash, p)
 		}
 	}
 	for _, st := range v.states {
@@ -569,6 +567,28 @@ func (v *voice) sweep() {
 			v.remove(st, "your sign-in expired")
 		}
 	}
+}
+
+// dropTokens forgets the unclaimed tokens of userID that drop picks: a
+// token joins whoever holds it, past a revoked session or team.
+func (v *voice) dropTokens(userID gocql.UUID, drop func(*pending) bool) {
+	if v.held[userID] == 0 {
+		return
+	}
+	for hash, p := range v.pending {
+		if p.userID == userID && drop(p) {
+			v.unpend(hash, p)
+		}
+	}
+}
+
+// unpend forgets an unclaimed token and its place in its room.
+func (v *voice) unpend(hash string, p *pending) {
+	v.forget(hash, p)
+	if rm := v.rooms[p.channelID]; rm != nil {
+		rm.pending--
+	}
+	v.dropIfIdle(p.channelID)
 }
 
 // forget drops an unclaimed token.

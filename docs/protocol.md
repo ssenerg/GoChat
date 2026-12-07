@@ -61,7 +61,8 @@ welcome names no user, and it may only call `AuthService.GetSignupInfo`,
 `SignUp`, `Login`, `VerifyMFA`, `ListSSOProviders` and `RedeemSSO`, and
 `TeamService.GetInvite`. Once signed
 in, the client says hello again on the same socket, with the session's
-token.
+token. One address may hold 16 sockets that have yet to say hello with a
+token; the server refuses more with HTTP 429.
 
 A socket the server closes with a code of 4000 or more says why:
 

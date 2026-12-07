@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -86,6 +87,8 @@ type linkHarness struct {
 	client *websocket.Conn
 	frames chan *pb.Down
 	end    chan error
+	// signedIn counts the link's reports of a hello with a token.
+	signedIn atomic.Int32
 }
 
 func newLinkHarness(t *testing.T, calls *fakeCalls) *linkHarness {
@@ -104,7 +107,7 @@ func newLinkHarness(t *testing.T, calls *fakeCalls) *linkHarness {
 			return
 		}
 		in := NewInflow(deps.Cfg)
-		pid := engine.Spawn(NewLink(deps, calls, 1, drpc.Call{ClientIP: "10.0.0.1"}, conn, in), "link")
+		pid := engine.Spawn(NewLink(deps, calls, 1, drpc.Call{ClientIP: "10.0.0.1"}, conn, in, func() { h.signedIn.Add(1) }), "link")
 		pids <- pid
 		defer engine.Poison(pid)
 		for {
@@ -353,8 +356,14 @@ func TestAnonymousSocketSignsInThenSaysHelloAgain(t *testing.T) {
 	if e := h.next().GetResult().GetError(); e.GetCode() != uint32(ierrors.CodeUnauthenticated) {
 		t.Fatalf("an anonymous call: %v", e)
 	}
+	if n := h.signedIn.Load(); n != 0 {
+		t.Fatalf("an anonymous socket counted as signed in %d times", n)
+	}
 	h.hello("tok", 0)
 	h.attach("tok")
+	if n := h.signedIn.Load(); n != 1 {
+		t.Fatalf("signed in %d times", n)
+	}
 	if w := h.next().GetWelcome(); w.GetUser().GetId() != "me" {
 		t.Fatalf("welcome %v", w)
 	}

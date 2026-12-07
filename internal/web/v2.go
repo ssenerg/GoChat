@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/anthdm/hollywood/actor"
@@ -23,6 +24,10 @@ import (
 // protocolName is the socket's WebSocket subprotocol.
 const protocolName = "gochat.v2"
 
+// maxUnsignedSockets is how many sockets one address may hold before they
+// sign in: an app holds one, while it signs in.
+const maxUnsignedSockets = 16
+
 // anonymousCalls are those a socket makes before it has a session.
 var anonymousCalls = map[string]bool{
 	"gochat.v1.AuthService/GetSignupInfo":    true,
@@ -37,6 +42,15 @@ var anonymousCalls = map[string]bool{
 // apiSocket opens a socket of the GoChat protocol; the client says who it
 // is in its first frame.
 func (h *Handler) apiSocket(w http.ResponseWriter, r *http.Request) {
+	// A socket costs its address a place until it says hello with a token,
+	// or one address could hold sockets open for nothing.
+	call := h.call(r)
+	if !h.unsigned.take(call.ClientIP) {
+		http.Error(w, "too many sockets yet to sign in", http.StatusTooManyRequests)
+		return
+	}
+	signedIn := sync.OnceFunc(func() { h.unsigned.give(call.ClientIP) })
+	defer signedIn()
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Time{})
 	_ = rc.SetWriteDeadline(time.Time{})
@@ -54,9 +68,8 @@ func (h *Handler) apiSocket(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(apiReadLimit)
 	id := h.connSeq.Add(1)
 	in := gateway.NewInflow(h.gw.Cfg)
-	call := h.call(r)
 	call.Session = ""
-	pid := h.engine.Spawn(gateway.NewLink(h.gw, socketCalls{h}, id, call, ws, in), "link", actor.WithID(strconv.FormatUint(id, 36)),
+	pid := h.engine.Spawn(gateway.NewLink(h.gw, socketCalls{h}, id, call, ws, in, signedIn), "link", actor.WithID(strconv.FormatUint(id, 36)),
 		actor.WithMiddleware(actors.Recover(h.logger)))
 	defer h.engine.Poison(pid)
 	for {

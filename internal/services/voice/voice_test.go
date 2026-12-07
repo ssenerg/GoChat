@@ -358,6 +358,28 @@ func TestMuteKickRevokeAndDrop(t *testing.T) {
 	}
 }
 
+func TestUnclaimedTokensGoWithTheirSessionOrTeam(t *testing.T) {
+	r := newRig(t, 10, gocql.UUID{})
+	r.serverUp("vs1")
+	room, a, b := ids.New(), r.user(), r.user()
+	ta, err := r.join(a, room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tb, err := r.join(b, room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.engine.Send(r.voice, RevokeSessions{UserID: a.UserID, SessionIDs: []string{a.SessionID}})
+	r.engine.Send(r.voice, DropUser{UserID: b.UserID, TeamID: r.team})
+	if got := r.claim("vs1", ta.Token); got.Error == "" {
+		t.Fatal("a revoked session's token joined")
+	}
+	if got := r.claim("vs1", tb.Token); got.Error == "" {
+		t.Fatal("a token joined after its team was left")
+	}
+}
+
 // Deactivating someone revokes every session they have, listed or not.
 func TestRevokingAllSessionsEndsTheTalk(t *testing.T) {
 	r := newRig(t, 10, gocql.UUID{})

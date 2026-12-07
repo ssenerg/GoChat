@@ -106,11 +106,13 @@ type link struct {
 	grace    *time.Timer
 	stopPing context.CancelFunc
 	expiry   *time.Timer
+	// signedIn, when set, is told the client said hello with a token.
+	signedIn func()
 }
 
-func NewLink(d *Deps, calls Calls, connID uint64, call drpc.Call, ws *websocket.Conn, in *Inflow) actor.Producer {
+func NewLink(d *Deps, calls Calls, connID uint64, call drpc.Call, ws *websocket.Conn, in *Inflow, signedIn func()) actor.Producer {
 	return func() actor.Receiver {
-		return &link{Deps: d, calls: calls, connID: connID, call: call, ws: ws, out: newOutbox(d.Cfg.SendBuffer), in: in}
+		return &link{Deps: d, calls: calls, connID: connID, call: call, ws: ws, out: newOutbox(d.Cfg.SendBuffer), in: in, signedIn: signedIn}
 	}
 }
 
@@ -211,6 +213,9 @@ func (l *link) hello(c *actor.Context, h *pb.SocketHello) {
 		return
 	}
 	l.anonymous = false
+	if l.signedIn != nil {
+		l.signedIn()
+	}
 	l.call.Session = h.Token
 	if h.Client != "" {
 		l.call.UserAgent = truncate(h.Client, 256)

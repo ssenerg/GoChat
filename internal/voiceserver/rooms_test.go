@@ -44,6 +44,26 @@ func TestRoomsStopAsARoomEmpties(t *testing.T) {
 	}
 }
 
+// A peer whose session ended before it reached its room is turned away:
+// the chat server no longer counts it, so nobody could see or kick it.
+func TestAPeerEndedOnItsWayInIsTurnedAway(t *testing.T) {
+	engine, err := actor.NewEngine(actor.NewEngineConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rooms := engine.Spawn(newRooms(zap.NewNop(), &Config{MaxPeersPerRoom: 5}, nil, nil), "rooms")
+	defer stopRooms(t, engine, rooms)
+	engine.Send(rooms, disconnect{channelID: "c", session: "s", reason: "kicked"})
+	_, err = actors.Ask[joined](context.Background(), engine, rooms, addPeer{session: "s", channelID: "c", out: newSender(1)})
+	var ended *errEnded
+	if !errors.As(err, &ended) || ended.reason != "kicked" {
+		t.Fatalf("join after the end: %v", err)
+	}
+	if engine.Registry.GetPID("room", "c-1") != nil {
+		t.Fatal("a room was opened for it")
+	}
+}
+
 func TestStoppingTheRoomsEndsEveryConnection(t *testing.T) {
 	s := newSFU(t, 5)
 	a, err := s.join("s-a", "a", true)

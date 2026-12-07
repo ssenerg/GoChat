@@ -83,3 +83,33 @@ func (l *ipLimiter) sweep(now time.Time) {
 		}
 	}
 }
+
+// ipSlots bounds how many of something one client address holds at once.
+type ipSlots struct {
+	mu  sync.Mutex
+	max int
+	m   map[string]int
+}
+
+func newIPSlots(maxPerIP int) *ipSlots { return &ipSlots{max: maxPerIP, m: make(map[string]int)} }
+
+// take holds a slot of ip, reporting false when it holds them all.
+func (s *ipSlots) take(ip string) bool {
+	key := addressKey(ip)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m[key] >= s.max {
+		return false
+	}
+	s.m[key]++
+	return true
+}
+
+func (s *ipSlots) give(ip string) {
+	key := addressKey(ip)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m[key]--; s.m[key] <= 0 {
+		delete(s.m, key)
+	}
+}

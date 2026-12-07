@@ -46,6 +46,8 @@ type Handler struct {
 	// apiShared by address, at apiSharedFactor times reqs' budget.
 	apiSessions *ipLimiter
 	apiShared   *ipLimiter
+	// unsigned holds the sockets of each address yet to sign in.
+	unsigned *ipSlots
 	// hooks budgets each incoming webhook's posts.
 	hooks *ipLimiter
 	me    *cache.Cache[string, *pb.User]
@@ -80,6 +82,7 @@ func NewHandler(logger *zap.Logger, cfg *Config, client *drpc.Client, r *render.
 		apiSessions: newIPLimiter(rate.Limit(cfg.RateLimit.RequestsPerSecond), cfg.RateLimit.RequestBurst),
 		apiShared:   newIPLimiter(rate.Limit(cfg.RateLimit.RequestsPerSecond*apiSharedFactor), cfg.RateLimit.RequestBurst*apiSharedFactor),
 		hooks:       newIPLimiter(hookRate, hookBurst),
+		unsigned:    newIPSlots(maxUnsignedSockets),
 		me:          cache.New[string, *pb.User](100_000, meCacheTTL),
 
 		photoReads: make(chan struct{}, photoReaders),

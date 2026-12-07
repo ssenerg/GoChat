@@ -686,7 +686,10 @@ func (a *channel) recordMentions(m *models.Message) {
 			a.Logger.Warn("failed to record mentions", zap.String("channel", a.id.String()), zap.Error(err))
 		}
 		// Who a reply calls out follows its thread.
-		if !ids.IsZero(m.RootID) {
+		if !ids.IsZero(m.RootID) && len(userIDs) > 0 {
+			if err := a.Repo.FollowThread(ctx, a.id, m.RootID, userIDs, true); err != nil {
+				a.Logger.Warn("failed to follow a thread", zap.String("channel", a.id.String()), zap.Error(err))
+			}
 			if err := a.Repo.TouchThread(ctx, userIDs, a.id, m.RootID, teamID, m.ID.Time(), gocql.UUID{}); err != nil {
 				a.Logger.Warn("failed to follow a thread", zap.String("channel", a.id.String()), zap.Error(err))
 			}
@@ -705,12 +708,10 @@ func (a *channel) reply(ctx context.Context, root, m *models.Message, author *mo
 		return nil, err
 	}
 	delete(a.typing, m.UserID)
-	// The people to tell are those in the thread before this reply.
+	// The people to tell are the thread's followers before this reply.
 	notify := make([]string, 0, len(root.Participants)+1)
-	seen := map[gocql.UUID]bool{m.UserID: true}
-	for _, id := range append([]gocql.UUID{root.UserID}, root.Participants...) {
-		if !seen[id] {
-			seen[id] = true
+	for _, id := range followers(root) {
+		if id != m.UserID {
 			notify = append(notify, id.String())
 		}
 	}
@@ -726,7 +727,8 @@ func (a *channel) reply(ctx context.Context, root, m *models.Message, author *mo
 	if !slices.Contains(root.Participants, m.UserID) {
 		root.Participants = append(root.Participants, m.UserID)
 	}
-	a.touch(append([]gocql.UUID{root.UserID}, root.Participants...), root.ID, m.ID.Time(), m.UserID)
+	root.Unfollowed = slices.DeleteFunc(root.Unfollowed, func(id gocql.UUID) bool { return id == m.UserID })
+	a.touch(followers(root), root.ID, m.ID.Time(), m.UserID)
 	if err := a.Repo.SetThreadSummary(ctx, root, root.ReplyCount, root.LastReplyAt, m.UserID); err != nil {
 		a.Logger.Warn("failed to count a reply", zap.String("channel", a.id.String()), zap.Error(err))
 	}

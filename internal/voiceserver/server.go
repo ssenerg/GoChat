@@ -164,8 +164,11 @@ func (s *Server) rtc(w http.ResponseWriter, r *http.Request) {
 	}); err != nil {
 		// The chat server counts them in the talk until told otherwise.
 		s.engine.Send(s.link, peerLeft{userID: cl.userID, channelID: cl.channelID, session: cl.session})
+		var ended *errEnded
 		if errors.Is(err, errFull) {
 			out.close(closeFull, errFull.Error())
+		} else if errors.As(err, &ended) {
+			out.close(closeDisconnected, ended.reason)
 		} else {
 			s.logger.Warn("failed to add a peer", zap.Error(err))
 			out.close(closeUnavailable, "voice is unavailable right now")

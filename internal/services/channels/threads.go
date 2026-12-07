@@ -9,6 +9,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/ssenerg/gochat/internal/core/ids"
+	"github.com/ssenerg/gochat/internal/core/models"
 	ierrors "github.com/ssenerg/gochat/internal/errors"
 )
 
@@ -50,6 +51,9 @@ func (a *channel) follow(msg Follow) (Done, error) {
 	if err != nil {
 		return Done{}, err
 	}
+	if err := a.Repo.FollowThread(ctx, a.id, root.ID, []gocql.UUID{msg.P.UserID}, msg.Follow); err != nil {
+		return Done{}, err
+	}
 	if !msg.Follow {
 		return Done{}, a.Repo.UnfollowThreads(ctx, []gocql.UUID{msg.P.UserID}, a.id, root.ID)
 	}
@@ -58,4 +62,23 @@ func (a *channel) follow(msg Follow) (Done, error) {
 		last = root.ID.Time()
 	}
 	return Done{}, a.Repo.TouchThread(ctx, []gocql.UUID{msg.P.UserID}, a.id, root.ID, a.ch.TeamID, last, msg.P.UserID)
+}
+
+// followers are the people a thread's replies reach: its author, who
+// replied and who chose to follow, less who chose to stop.
+func followers(root *models.Message) []gocql.UUID {
+	seen := make(map[gocql.UUID]bool, len(root.Unfollowed))
+	for _, id := range root.Unfollowed {
+		seen[id] = true
+	}
+	var out []gocql.UUID
+	for _, list := range [][]gocql.UUID{{root.UserID}, root.Participants, root.Followers} {
+		for _, id := range list {
+			if !seen[id] && !ids.IsZero(id) {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	return out
 }
