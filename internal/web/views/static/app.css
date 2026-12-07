@@ -607,7 +607,9 @@ kbd {
 .sb-link.muted .label { font-weight: 450; }
 .muted-mark { color: var(--side-muted); }
 .muted-mark .i { width: 14px; height: 14px; }
-#mute-toggle.on { color: var(--accent-soft-ink); background: var(--accent-soft); }
+#notify-menu > summary.on { color: var(--accent-soft-ink); background: var(--accent-soft); }
+#notify-menu .menu-items > button { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+#notify-menu .menu-items > button .i { width: 16px; height: 16px; color: var(--accent-soft-ink); }
 
 /* Threads: replies open beside the channel, over it on narrower screens. */
 .thread-link {

@@ -285,6 +285,65 @@ func (ChannelType) EnumDescriptor() ([]byte, []int) {
 	return file_gochat_v1_types_proto_rawDescGZIP(), []int{4}
 }
 
+// NotifyLevel is which of a channel's messages notify a person: pushes, and
+// the web's and the apps' notices.
+type NotifyLevel int32
+
+const (
+	// The channel's default: ALL in a direct or group conversation, MENTIONS
+	// in a channel.
+	NotifyLevel_NOTIFY_LEVEL_UNSPECIFIED NotifyLevel = 0
+	NotifyLevel_NOTIFY_LEVEL_ALL         NotifyLevel = 1
+	// Messages that mention the person, @channel, @all or @here, and replies
+	// in threads they follow.
+	NotifyLevel_NOTIFY_LEVEL_MENTIONS NotifyLevel = 2
+	// Muted: no notices, and no unread marks.
+	NotifyLevel_NOTIFY_LEVEL_NOTHING NotifyLevel = 3
+)
+
+// Enum value maps for NotifyLevel.
+var (
+	NotifyLevel_name = map[int32]string{
+		0: "NOTIFY_LEVEL_UNSPECIFIED",
+		1: "NOTIFY_LEVEL_ALL",
+		2: "NOTIFY_LEVEL_MENTIONS",
+		3: "NOTIFY_LEVEL_NOTHING",
+	}
+	NotifyLevel_value = map[string]int32{
+		"NOTIFY_LEVEL_UNSPECIFIED": 0,
+		"NOTIFY_LEVEL_ALL":         1,
+		"NOTIFY_LEVEL_MENTIONS":    2,
+		"NOTIFY_LEVEL_NOTHING":     3,
+	}
+)
+
+func (x NotifyLevel) Enum() *NotifyLevel {
+	p := new(NotifyLevel)
+	*p = x
+	return p
+}
+
+func (x NotifyLevel) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (NotifyLevel) Descriptor() protoreflect.EnumDescriptor {
+	return file_gochat_v1_types_proto_enumTypes[5].Descriptor()
+}
+
+func (NotifyLevel) Type() protoreflect.EnumType {
+	return &file_gochat_v1_types_proto_enumTypes[5]
+}
+
+func (x NotifyLevel) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use NotifyLevel.Descriptor instead.
+func (NotifyLevel) EnumDescriptor() ([]byte, []int) {
+	return file_gochat_v1_types_proto_rawDescGZIP(), []int{5}
+}
+
 // CustomStatus is what a person says they are up to.
 type CustomStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -988,7 +1047,8 @@ type Channel struct {
 	// Unread messages that call out the caller, or every unread one in a
 	// direct conversation.
 	MentionCount int32 `protobuf:"varint,12,opt,name=mention_count,json=mentionCount,proto3" json:"mention_count,omitempty"`
-	Muted        bool  `protobuf:"varint,13,opt,name=muted,proto3" json:"muted,omitempty"`
+	// Set when notify_level is NOTHING.
+	Muted bool `protobuf:"varint,13,opt,name=muted,proto3" json:"muted,omitempty"`
 	// The others of a group conversation.
 	Peers []*User `protobuf:"bytes,14,rep,name=peers,proto3" json:"peers,omitempty"`
 	// Set while the channel is archived: read only.
@@ -999,7 +1059,9 @@ type Channel struct {
 	VoiceEnabled bool `protobuf:"varint,17,opt,name=voice_enabled,json=voiceEnabled,proto3" json:"voice_enabled,omitempty"`
 	// The number of the channel's latest update: a client replays what
 	// follows it with UpdatesService.GetChannelDifference.
-	Pts           int64 `protobuf:"varint,18,opt,name=pts,proto3" json:"pts,omitempty"`
+	Pts int64 `protobuf:"varint,18,opt,name=pts,proto3" json:"pts,omitempty"`
+	// The caller's level for the channel, never unspecified.
+	NotifyLevel   NotifyLevel `protobuf:"varint,19,opt,name=notify_level,json=notifyLevel,proto3,enum=gochat.v1.NotifyLevel" json:"notify_level,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1158,6 +1220,13 @@ func (x *Channel) GetPts() int64 {
 		return x.Pts
 	}
 	return 0
+}
+
+func (x *Channel) GetNotifyLevel() NotifyLevel {
+	if x != nil {
+		return x.NotifyLevel
+	}
+	return NotifyLevel_NOTIFY_LEVEL_UNSPECIFIED
 }
 
 type ChannelMember struct {
@@ -2030,7 +2099,7 @@ const file_gochat_v1_types_proto_rawDesc = "" +
 	"TeamMember\x12#\n" +
 	"\x04user\x18\x01 \x01(\v2\x0f.gochat.v1.UserR\x04user\x12'\n" +
 	"\x04role\x18\x02 \x01(\x0e2\x13.gochat.v1.TeamRoleR\x04role\x127\n" +
-	"\tjoined_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\bjoinedAt\"\xfe\x04\n" +
+	"\tjoined_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\bjoinedAt\"\xb9\x05\n" +
 	"\aChannel\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\ateam_id\x18\x02 \x01(\tR\x06teamId\x12\x12\n" +
@@ -2053,7 +2122,8 @@ const file_gochat_v1_types_proto_rawDesc = "" +
 	"archivedAt\x12!\n" +
 	"\fpinned_count\x18\x10 \x01(\x05R\vpinnedCount\x12#\n" +
 	"\rvoice_enabled\x18\x11 \x01(\bR\fvoiceEnabled\x12\x10\n" +
-	"\x03pts\x18\x12 \x01(\x03R\x03pts\"\x99\x01\n" +
+	"\x03pts\x18\x12 \x01(\x03R\x03pts\x129\n" +
+	"\fnotify_level\x18\x13 \x01(\x0e2\x16.gochat.v1.NotifyLevelR\vnotifyLevel\"\x99\x01\n" +
 	"\rChannelMember\x12#\n" +
 	"\x04user\x18\x01 \x01(\v2\x0f.gochat.v1.UserR\x04user\x12*\n" +
 	"\x04role\x18\x02 \x01(\x0e2\x16.gochat.v1.ChannelRoleR\x04role\x127\n" +
@@ -2152,7 +2222,12 @@ const file_gochat_v1_types_proto_rawDesc = "" +
 	"\x14CHANNEL_TYPE_PRIVATE\x10\x02\x12\x17\n" +
 	"\x13CHANNEL_TYPE_DIRECT\x10\x03\x12\x16\n" +
 	"\x12CHANNEL_TYPE_GROUP\x10\x04\x12\x16\n" +
-	"\x12CHANNEL_TYPE_VOICE\x10\x05B\x9f\x01\n" +
+	"\x12CHANNEL_TYPE_VOICE\x10\x05*v\n" +
+	"\vNotifyLevel\x12\x1c\n" +
+	"\x18NOTIFY_LEVEL_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10NOTIFY_LEVEL_ALL\x10\x01\x12\x19\n" +
+	"\x15NOTIFY_LEVEL_MENTIONS\x10\x02\x12\x18\n" +
+	"\x14NOTIFY_LEVEL_NOTHING\x10\x03B\x9f\x01\n" +
 	"\rcom.gochat.v1B\n" +
 	"TypesProtoP\x01Z=github.com/ssenerg/gochat/api/protobuf/gen/gochat/v1;gochatv1\xa2\x02\x03GXX\xaa\x02\tGochat.V1\xca\x02\tGochat\\V1\xe2\x02\x15Gochat\\V1\\GPBMetadata\xea\x02\n" +
 	"Gochat::V1b\x06proto3"
@@ -2169,7 +2244,7 @@ func file_gochat_v1_types_proto_rawDescGZIP() []byte {
 	return file_gochat_v1_types_proto_rawDescData
 }
 
-var file_gochat_v1_types_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_gochat_v1_types_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
 var file_gochat_v1_types_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_gochat_v1_types_proto_goTypes = []any{
 	(SystemRole)(0),               // 0: gochat.v1.SystemRole
@@ -2177,70 +2252,72 @@ var file_gochat_v1_types_proto_goTypes = []any{
 	(ChannelRole)(0),              // 2: gochat.v1.ChannelRole
 	(Status)(0),                   // 3: gochat.v1.Status
 	(ChannelType)(0),              // 4: gochat.v1.ChannelType
-	(*CustomStatus)(nil),          // 5: gochat.v1.CustomStatus
-	(*User)(nil),                  // 6: gochat.v1.User
-	(*Session)(nil),               // 7: gochat.v1.Session
-	(*SSOProvider)(nil),           // 8: gochat.v1.SSOProvider
-	(*SSOIdentity)(nil),           // 9: gochat.v1.SSOIdentity
-	(*SessionInfo)(nil),           // 10: gochat.v1.SessionInfo
-	(*Team)(nil),                  // 11: gochat.v1.Team
-	(*TeamMember)(nil),            // 12: gochat.v1.TeamMember
-	(*Channel)(nil),               // 13: gochat.v1.Channel
-	(*ChannelMember)(nil),         // 14: gochat.v1.ChannelMember
-	(*Attachment)(nil),            // 15: gochat.v1.Attachment
-	(*Message)(nil),               // 16: gochat.v1.Message
-	(*LinkPreview)(nil),           // 17: gochat.v1.LinkPreview
-	(*Markup)(nil),                // 18: gochat.v1.Markup
-	(*ButtonRow)(nil),             // 19: gochat.v1.ButtonRow
-	(*Button)(nil),                // 20: gochat.v1.Button
-	(*VoiceState)(nil),            // 21: gochat.v1.VoiceState
-	(*VoiceChannelState)(nil),     // 22: gochat.v1.VoiceChannelState
-	(*Reaction)(nil),              // 23: gochat.v1.Reaction
-	(*timestamppb.Timestamp)(nil), // 24: google.protobuf.Timestamp
+	(NotifyLevel)(0),              // 5: gochat.v1.NotifyLevel
+	(*CustomStatus)(nil),          // 6: gochat.v1.CustomStatus
+	(*User)(nil),                  // 7: gochat.v1.User
+	(*Session)(nil),               // 8: gochat.v1.Session
+	(*SSOProvider)(nil),           // 9: gochat.v1.SSOProvider
+	(*SSOIdentity)(nil),           // 10: gochat.v1.SSOIdentity
+	(*SessionInfo)(nil),           // 11: gochat.v1.SessionInfo
+	(*Team)(nil),                  // 12: gochat.v1.Team
+	(*TeamMember)(nil),            // 13: gochat.v1.TeamMember
+	(*Channel)(nil),               // 14: gochat.v1.Channel
+	(*ChannelMember)(nil),         // 15: gochat.v1.ChannelMember
+	(*Attachment)(nil),            // 16: gochat.v1.Attachment
+	(*Message)(nil),               // 17: gochat.v1.Message
+	(*LinkPreview)(nil),           // 18: gochat.v1.LinkPreview
+	(*Markup)(nil),                // 19: gochat.v1.Markup
+	(*ButtonRow)(nil),             // 20: gochat.v1.ButtonRow
+	(*Button)(nil),                // 21: gochat.v1.Button
+	(*VoiceState)(nil),            // 22: gochat.v1.VoiceState
+	(*VoiceChannelState)(nil),     // 23: gochat.v1.VoiceChannelState
+	(*Reaction)(nil),              // 24: gochat.v1.Reaction
+	(*timestamppb.Timestamp)(nil), // 25: google.protobuf.Timestamp
 }
 var file_gochat_v1_types_proto_depIdxs = []int32{
-	24, // 0: gochat.v1.CustomStatus.expires_at:type_name -> google.protobuf.Timestamp
+	25, // 0: gochat.v1.CustomStatus.expires_at:type_name -> google.protobuf.Timestamp
 	0,  // 1: gochat.v1.User.role:type_name -> gochat.v1.SystemRole
-	24, // 2: gochat.v1.User.created_at:type_name -> google.protobuf.Timestamp
+	25, // 2: gochat.v1.User.created_at:type_name -> google.protobuf.Timestamp
 	3,  // 3: gochat.v1.User.status:type_name -> gochat.v1.Status
-	24, // 4: gochat.v1.User.dnd_until:type_name -> google.protobuf.Timestamp
-	5,  // 5: gochat.v1.User.custom_status:type_name -> gochat.v1.CustomStatus
-	24, // 6: gochat.v1.Session.expires_at:type_name -> google.protobuf.Timestamp
-	24, // 7: gochat.v1.SSOIdentity.linked_at:type_name -> google.protobuf.Timestamp
-	24, // 8: gochat.v1.SessionInfo.created_at:type_name -> google.protobuf.Timestamp
-	24, // 9: gochat.v1.SessionInfo.last_seen_at:type_name -> google.protobuf.Timestamp
-	24, // 10: gochat.v1.SessionInfo.expires_at:type_name -> google.protobuf.Timestamp
+	25, // 4: gochat.v1.User.dnd_until:type_name -> google.protobuf.Timestamp
+	6,  // 5: gochat.v1.User.custom_status:type_name -> gochat.v1.CustomStatus
+	25, // 6: gochat.v1.Session.expires_at:type_name -> google.protobuf.Timestamp
+	25, // 7: gochat.v1.SSOIdentity.linked_at:type_name -> google.protobuf.Timestamp
+	25, // 8: gochat.v1.SessionInfo.created_at:type_name -> google.protobuf.Timestamp
+	25, // 9: gochat.v1.SessionInfo.last_seen_at:type_name -> google.protobuf.Timestamp
+	25, // 10: gochat.v1.SessionInfo.expires_at:type_name -> google.protobuf.Timestamp
 	1,  // 11: gochat.v1.Team.role:type_name -> gochat.v1.TeamRole
-	24, // 12: gochat.v1.Team.created_at:type_name -> google.protobuf.Timestamp
-	6,  // 13: gochat.v1.TeamMember.user:type_name -> gochat.v1.User
+	25, // 12: gochat.v1.Team.created_at:type_name -> google.protobuf.Timestamp
+	7,  // 13: gochat.v1.TeamMember.user:type_name -> gochat.v1.User
 	1,  // 14: gochat.v1.TeamMember.role:type_name -> gochat.v1.TeamRole
-	24, // 15: gochat.v1.TeamMember.joined_at:type_name -> google.protobuf.Timestamp
+	25, // 15: gochat.v1.TeamMember.joined_at:type_name -> google.protobuf.Timestamp
 	4,  // 16: gochat.v1.Channel.type:type_name -> gochat.v1.ChannelType
 	2,  // 17: gochat.v1.Channel.role:type_name -> gochat.v1.ChannelRole
-	6,  // 18: gochat.v1.Channel.peer:type_name -> gochat.v1.User
-	24, // 19: gochat.v1.Channel.created_at:type_name -> google.protobuf.Timestamp
-	6,  // 20: gochat.v1.Channel.peers:type_name -> gochat.v1.User
-	24, // 21: gochat.v1.Channel.archived_at:type_name -> google.protobuf.Timestamp
-	6,  // 22: gochat.v1.ChannelMember.user:type_name -> gochat.v1.User
-	2,  // 23: gochat.v1.ChannelMember.role:type_name -> gochat.v1.ChannelRole
-	24, // 24: gochat.v1.ChannelMember.joined_at:type_name -> google.protobuf.Timestamp
-	6,  // 25: gochat.v1.Message.author:type_name -> gochat.v1.User
-	15, // 26: gochat.v1.Message.attachments:type_name -> gochat.v1.Attachment
-	24, // 27: gochat.v1.Message.created_at:type_name -> google.protobuf.Timestamp
-	24, // 28: gochat.v1.Message.edited_at:type_name -> google.protobuf.Timestamp
-	24, // 29: gochat.v1.Message.last_reply_at:type_name -> google.protobuf.Timestamp
-	23, // 30: gochat.v1.Message.reactions:type_name -> gochat.v1.Reaction
-	18, // 31: gochat.v1.Message.markup:type_name -> gochat.v1.Markup
-	17, // 32: gochat.v1.Message.link_preview:type_name -> gochat.v1.LinkPreview
-	19, // 33: gochat.v1.Markup.rows:type_name -> gochat.v1.ButtonRow
-	20, // 34: gochat.v1.ButtonRow.buttons:type_name -> gochat.v1.Button
-	6,  // 35: gochat.v1.VoiceState.user:type_name -> gochat.v1.User
-	21, // 36: gochat.v1.VoiceChannelState.states:type_name -> gochat.v1.VoiceState
-	37, // [37:37] is the sub-list for method output_type
-	37, // [37:37] is the sub-list for method input_type
-	37, // [37:37] is the sub-list for extension type_name
-	37, // [37:37] is the sub-list for extension extendee
-	0,  // [0:37] is the sub-list for field type_name
+	7,  // 18: gochat.v1.Channel.peer:type_name -> gochat.v1.User
+	25, // 19: gochat.v1.Channel.created_at:type_name -> google.protobuf.Timestamp
+	7,  // 20: gochat.v1.Channel.peers:type_name -> gochat.v1.User
+	25, // 21: gochat.v1.Channel.archived_at:type_name -> google.protobuf.Timestamp
+	5,  // 22: gochat.v1.Channel.notify_level:type_name -> gochat.v1.NotifyLevel
+	7,  // 23: gochat.v1.ChannelMember.user:type_name -> gochat.v1.User
+	2,  // 24: gochat.v1.ChannelMember.role:type_name -> gochat.v1.ChannelRole
+	25, // 25: gochat.v1.ChannelMember.joined_at:type_name -> google.protobuf.Timestamp
+	7,  // 26: gochat.v1.Message.author:type_name -> gochat.v1.User
+	16, // 27: gochat.v1.Message.attachments:type_name -> gochat.v1.Attachment
+	25, // 28: gochat.v1.Message.created_at:type_name -> google.protobuf.Timestamp
+	25, // 29: gochat.v1.Message.edited_at:type_name -> google.protobuf.Timestamp
+	25, // 30: gochat.v1.Message.last_reply_at:type_name -> google.protobuf.Timestamp
+	24, // 31: gochat.v1.Message.reactions:type_name -> gochat.v1.Reaction
+	19, // 32: gochat.v1.Message.markup:type_name -> gochat.v1.Markup
+	18, // 33: gochat.v1.Message.link_preview:type_name -> gochat.v1.LinkPreview
+	20, // 34: gochat.v1.Markup.rows:type_name -> gochat.v1.ButtonRow
+	21, // 35: gochat.v1.ButtonRow.buttons:type_name -> gochat.v1.Button
+	7,  // 36: gochat.v1.VoiceState.user:type_name -> gochat.v1.User
+	22, // 37: gochat.v1.VoiceChannelState.states:type_name -> gochat.v1.VoiceState
+	38, // [38:38] is the sub-list for method output_type
+	38, // [38:38] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_gochat_v1_types_proto_init() }
@@ -2257,7 +2334,7 @@ func file_gochat_v1_types_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_gochat_v1_types_proto_rawDesc), len(file_gochat_v1_types_proto_rawDesc)),
-			NumEnums:      5,
+			NumEnums:      6,
 			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   0,

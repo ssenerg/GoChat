@@ -164,10 +164,11 @@ type React struct {
 	Remove    bool
 }
 
-// Mute mutes the channel for the caller, or with Muted false unmutes it.
+// Mute sets which of the channel's messages notify the caller, empty for
+// the channel's default.
 type Mute struct {
 	Target
-	Muted bool
+	Level models.NotifyLevel
 }
 
 // SetVoice lets the channel's members post voice messages, or with Enabled

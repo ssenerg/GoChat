@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -285,6 +286,47 @@ func testClientAPI(t *testing.T, bobName, bobPass, town string) {
 		adminWS.next(5*time.Second, "the reaction", func(f *pb.ClientFrame) bool {
 			return f.GetEvent().GetReactionsChanged().GetMessageId() == posted.Message.Id
 		})
+	})
+
+	t.Run("notify levels", func(t *testing.T) {
+		level := func() pb.NotifyLevel {
+			got := &pb.GetChannelResponse{}
+			bob.must("gochat.v1.ChannelService/GetChannel", &pb.GetChannelRequest{ChannelId: town}, got)
+			return got.Channel.GetNotifyLevel()
+		}
+		event := func(want pb.NotifyLevel) {
+			bobWS.next(5*time.Second, want.String(), func(f *pb.ClientFrame) bool {
+				m := f.GetEvent().GetChannelMuted()
+				return m.GetChannelId() == town && m.GetLevel() == want && m.GetMuted() == (want == pb.NotifyLevel_NOTIFY_LEVEL_NOTHING)
+			})
+		}
+		listed := func() *pb.ListMutedChannelsResponse {
+			out := &pb.ListMutedChannelsResponse{}
+			bob.must("gochat.v1.ChannelService/ListMutedChannels", &pb.ListMutedChannelsRequest{}, out)
+			return out
+		}
+		if l := level(); l != pb.NotifyLevel_NOTIFY_LEVEL_MENTIONS {
+			t.Fatalf("a channel starts at %v", l)
+		}
+		bob.must("gochat.v1.ChannelService/SetChannelNotifyLevel", &pb.SetChannelNotifyLevelRequest{ChannelId: town, Level: pb.NotifyLevel_NOTIFY_LEVEL_ALL}, &pb.SetChannelNotifyLevelResponse{})
+		event(pb.NotifyLevel_NOTIFY_LEVEL_ALL)
+		if l := level(); l != pb.NotifyLevel_NOTIFY_LEVEL_ALL {
+			t.Fatalf("set to all, it reads %v", l)
+		}
+		// A mute is nothing, an unmute the default.
+		bob.must("gochat.v1.ChannelService/SetChannelMuted", &pb.SetChannelMutedRequest{ChannelId: town, Muted: true}, &pb.SetChannelMutedResponse{})
+		event(pb.NotifyLevel_NOTIFY_LEVEL_NOTHING)
+		if m := listed(); !slices.Contains(m.ChannelIds, town) || m.Levels[town] != pb.NotifyLevel_NOTIFY_LEVEL_NOTHING {
+			t.Fatalf("muted, it lists %v", m)
+		}
+		bob.must("gochat.v1.ChannelService/SetChannelMuted", &pb.SetChannelMutedRequest{ChannelId: town}, &pb.SetChannelMutedResponse{})
+		event(pb.NotifyLevel_NOTIFY_LEVEL_MENTIONS)
+		if m := listed(); slices.Contains(m.ChannelIds, town) || m.Levels[town] != 0 {
+			t.Fatalf("unmuted, it lists %v", m)
+		}
+		if status, e := bob.call("gochat.v1.ChannelService/SetChannelNotifyLevel", &pb.SetChannelNotifyLevelRequest{ChannelId: town, Level: 9}, &pb.SetChannelNotifyLevelResponse{}); e == nil || e.Code != 3 {
+			t.Fatalf("an unknown level: %d %v", status, e)
+		}
 	})
 
 	t.Run("link previews", func(t *testing.T) {

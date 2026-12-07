@@ -187,7 +187,7 @@ func (f *teamsRepo) CountMentions(context.Context, gocql.UUID) (map[gocql.UUID]i
 	return nil, nil
 }
 
-func (f *teamsRepo) ListMuted(context.Context, gocql.UUID) (map[gocql.UUID]bool, error) {
+func (f *teamsRepo) ListNotifyLevels(context.Context, gocql.UUID) (map[gocql.UUID]models.NotifyLevel, error) {
 	return nil, nil
 }
 

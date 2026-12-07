@@ -228,11 +228,15 @@ class GoChatApi(val client: ApiClient) {
         channels("MarkChannelRead", MarkChannelReadRequest(channel_id = channelId, message_id = messageId), MarkChannelReadResponse.ADAPTER)
     }
 
-    suspend fun setMuted(channelId: String, muted: Boolean) {
-        channels("SetChannelMuted", SetChannelMutedRequest(channel_id = channelId, muted = muted), SetChannelMutedResponse.ADAPTER)
+    /** Sets which of a channel's messages notify the caller; unspecified is the channel's default. */
+    suspend fun setNotifyLevel(channelId: String, level: NotifyLevel) {
+        channels("SetChannelNotifyLevel", SetChannelNotifyLevelRequest(channel_id = channelId, level = level), SetChannelNotifyLevelResponse.ADAPTER)
     }
 
-    suspend fun mutedChannels() = channels("ListMutedChannels", ListMutedChannelsRequest(), ListMutedChannelsResponse.ADAPTER).channel_ids
+    /** The levels the caller chose, by channel; a server before levels lists its mutes alone. */
+    suspend fun notifyLevels(): Map<String, NotifyLevel> =
+        channels("ListMutedChannels", ListMutedChannelsRequest(), ListMutedChannelsResponse.ADAPTER)
+            .let { r -> r.channel_ids.associateWith { NotifyLevel.NOTIFY_LEVEL_NOTHING } + r.levels }
 
     suspend fun updateChannel(id: String, displayName: String, name: String, purpose: String) =
         channels(

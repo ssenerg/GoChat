@@ -1736,10 +1736,14 @@ func (x *ChannelUpdated) GetChannel() *Channel {
 	return nil
 }
 
+// ChannelMuted says the caller set a channel's notify level.
 type ChannelMuted struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ChannelId     string                 `protobuf:"bytes,1,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
-	Muted         bool                   `protobuf:"varint,2,opt,name=muted,proto3" json:"muted,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	ChannelId string                 `protobuf:"bytes,1,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
+	// Set when level is NOTHING.
+	Muted bool `protobuf:"varint,2,opt,name=muted,proto3" json:"muted,omitempty"`
+	// Never unspecified.
+	Level         NotifyLevel `protobuf:"varint,3,opt,name=level,proto3,enum=gochat.v1.NotifyLevel" json:"level,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1786,6 +1790,13 @@ func (x *ChannelMuted) GetMuted() bool {
 		return x.Muted
 	}
 	return false
+}
+
+func (x *ChannelMuted) GetLevel() NotifyLevel {
+	if x != nil {
+		return x.Level
+	}
+	return NotifyLevel_NOTIFY_LEVEL_UNSPECIFIED
 }
 
 type ReactionsChanged struct {
@@ -2461,11 +2472,12 @@ const file_gochat_v1_gateway_proto_rawDesc = "" +
 	"channel_id\x18\x01 \x01(\tR\tchannelId\x12\x14\n" +
 	"\x05count\x18\x02 \x01(\x05R\x05count\">\n" +
 	"\x0eChannelUpdated\x12,\n" +
-	"\achannel\x18\x01 \x01(\v2\x12.gochat.v1.ChannelR\achannel\"C\n" +
+	"\achannel\x18\x01 \x01(\v2\x12.gochat.v1.ChannelR\achannel\"q\n" +
 	"\fChannelMuted\x12\x1d\n" +
 	"\n" +
 	"channel_id\x18\x01 \x01(\tR\tchannelId\x12\x14\n" +
-	"\x05muted\x18\x02 \x01(\bR\x05muted\"\x9c\x01\n" +
+	"\x05muted\x18\x02 \x01(\bR\x05muted\x12,\n" +
+	"\x05level\x18\x03 \x01(\x0e2\x16.gochat.v1.NotifyLevelR\x05level\"\x9c\x01\n" +
 	"\x10ReactionsChanged\x12\x1d\n" +
 	"\n" +
 	"channel_id\x18\x01 \x01(\tR\tchannelId\x12\x1d\n" +
@@ -2564,9 +2576,10 @@ var file_gochat_v1_gateway_proto_goTypes = []any{
 	(*Message)(nil),               // 35: gochat.v1.Message
 	(*VoiceChannelState)(nil),     // 36: gochat.v1.VoiceChannelState
 	(*Channel)(nil),               // 37: gochat.v1.Channel
-	(*Reaction)(nil),              // 38: gochat.v1.Reaction
-	(Status)(0),                   // 39: gochat.v1.Status
-	(*Team)(nil),                  // 40: gochat.v1.Team
+	(NotifyLevel)(0),              // 38: gochat.v1.NotifyLevel
+	(*Reaction)(nil),              // 39: gochat.v1.Reaction
+	(Status)(0),                   // 40: gochat.v1.Status
+	(*Team)(nil),                  // 41: gochat.v1.Team
 }
 var file_gochat_v1_gateway_proto_depIdxs = []int32{
 	1,  // 0: gochat.v1.ConnectRequest.hello:type_name -> gochat.v1.Hello
@@ -2609,20 +2622,21 @@ var file_gochat_v1_gateway_proto_depIdxs = []int32{
 	33, // 37: gochat.v1.BlocksChanged.user:type_name -> gochat.v1.User
 	33, // 38: gochat.v1.ProfileChanged.user:type_name -> gochat.v1.User
 	37, // 39: gochat.v1.ChannelUpdated.channel:type_name -> gochat.v1.Channel
-	38, // 40: gochat.v1.ReactionsChanged.reactions:type_name -> gochat.v1.Reaction
-	35, // 41: gochat.v1.MessagePosted.message:type_name -> gochat.v1.Message
-	35, // 42: gochat.v1.MessageEdited.message:type_name -> gochat.v1.Message
-	33, // 43: gochat.v1.Typing.user:type_name -> gochat.v1.User
-	37, // 44: gochat.v1.ChannelJoined.channel:type_name -> gochat.v1.Channel
-	39, // 45: gochat.v1.Presence.status:type_name -> gochat.v1.Status
-	40, // 46: gochat.v1.TeamJoined.team:type_name -> gochat.v1.Team
-	0,  // 47: gochat.v1.GatewayService.Connect:input_type -> gochat.v1.ConnectRequest
-	6,  // 48: gochat.v1.GatewayService.Connect:output_type -> gochat.v1.ConnectResponse
-	48, // [48:49] is the sub-list for method output_type
-	47, // [47:48] is the sub-list for method input_type
-	47, // [47:47] is the sub-list for extension type_name
-	47, // [47:47] is the sub-list for extension extendee
-	0,  // [0:47] is the sub-list for field type_name
+	38, // 40: gochat.v1.ChannelMuted.level:type_name -> gochat.v1.NotifyLevel
+	39, // 41: gochat.v1.ReactionsChanged.reactions:type_name -> gochat.v1.Reaction
+	35, // 42: gochat.v1.MessagePosted.message:type_name -> gochat.v1.Message
+	35, // 43: gochat.v1.MessageEdited.message:type_name -> gochat.v1.Message
+	33, // 44: gochat.v1.Typing.user:type_name -> gochat.v1.User
+	37, // 45: gochat.v1.ChannelJoined.channel:type_name -> gochat.v1.Channel
+	40, // 46: gochat.v1.Presence.status:type_name -> gochat.v1.Status
+	41, // 47: gochat.v1.TeamJoined.team:type_name -> gochat.v1.Team
+	0,  // 48: gochat.v1.GatewayService.Connect:input_type -> gochat.v1.ConnectRequest
+	6,  // 49: gochat.v1.GatewayService.Connect:output_type -> gochat.v1.ConnectResponse
+	49, // [49:50] is the sub-list for method output_type
+	48, // [48:49] is the sub-list for method input_type
+	48, // [48:48] is the sub-list for extension type_name
+	48, // [48:48] is the sub-list for extension extendee
+	0,  // [0:48] is the sub-list for field type_name
 }
 
 func init() { file_gochat_v1_gateway_proto_init() }

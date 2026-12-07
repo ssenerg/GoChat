@@ -757,10 +757,29 @@ func (s *channelService) SetChannelMuted(ctx context.Context, req *pb.SetChannel
 	if err != nil {
 		return nil, err
 	}
-	if _, err := actors.Ask[channels.Done](ctx, s.sys.Engine, s.sys.Channels, channels.Mute{Target: t, Muted: req.Muted}); err != nil {
+	level := models.NotifyLevel("")
+	if req.Muted {
+		level = models.NotifyNothing
+	}
+	if _, err := actors.Ask[channels.Done](ctx, s.sys.Engine, s.sys.Channels, channels.Mute{Target: t, Level: level}); err != nil {
 		return nil, err
 	}
 	return &pb.SetChannelMutedResponse{}, nil
+}
+
+func (s *channelService) SetChannelNotifyLevel(ctx context.Context, req *pb.SetChannelNotifyLevelRequest) (*pb.SetChannelNotifyLevelResponse, error) {
+	level, ok := convert.NotifyLevelFrom(req.Level)
+	if !ok {
+		return nil, ierrors.InvalidArgument("unknown notify level")
+	}
+	t, err := channelTarget(ctx, req.ChannelId)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := actors.Ask[channels.Done](ctx, s.sys.Engine, s.sys.Channels, channels.Mute{Target: t, Level: level}); err != nil {
+		return nil, err
+	}
+	return &pb.SetChannelNotifyLevelResponse{}, nil
 }
 
 func (s *channelService) SetChannelVoice(ctx context.Context, req *pb.SetChannelVoiceRequest) (*pb.SetChannelVoiceResponse, error) {
@@ -780,11 +799,7 @@ func (s *channelService) ListMutedChannels(ctx context.Context, _ *pb.ListMutedC
 	if err != nil {
 		return nil, err
 	}
-	ids, err := actors.Ask[[]string](ctx, s.sys.Engine, s.sys.Directory, directory.ListMuted{P: p})
-	if err != nil {
-		return nil, err
-	}
-	return &pb.ListMutedChannelsResponse{ChannelIds: ids}, nil
+	return actors.Ask[*pb.ListMutedChannelsResponse](ctx, s.sys.Engine, s.sys.Directory, directory.ListMuted{P: p})
 }
 
 type messageService struct{ *base }

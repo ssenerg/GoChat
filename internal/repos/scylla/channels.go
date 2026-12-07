@@ -356,20 +356,54 @@ func (r *Repository) CountMentions(ctx context.Context, userID gocql.UUID) (map[
 	return out, wrap(iter.Close())
 }
 
-func (r *Repository) SetMuted(ctx context.Context, userID, channelID gocql.UUID, muted bool) error {
-	if !muted {
-		return wrap(r.query(ctx, "DELETE muted FROM channel_prefs WHERE user_id = ? AND channel_id = ?", userID, channelID).ExecRelease())
+// SetNotifyLevel sets which of a channel's messages notify a user, empty
+// for the channel's default. muted follows it, as servers before levels
+// read it.
+func (r *Repository) SetNotifyLevel(ctx context.Context, userID, channelID gocql.UUID, level models.NotifyLevel) error {
+	b := r.batch(ctx, true)
+	if level == "" {
+		b.Query("DELETE muted, notify FROM channel_prefs WHERE user_id = ? AND channel_id = ?", userID, channelID)
+	} else {
+		b.Query("UPDATE channel_prefs SET muted = ?, notify = ? WHERE user_id = ? AND channel_id = ?", level == models.NotifyNothing, string(level), userID, channelID)
 	}
-	return wrap(r.query(ctx, "INSERT INTO channel_prefs (user_id, channel_id, muted) VALUES (?, ?, true)", userID, channelID).ExecRelease())
+	if level == models.NotifyAll {
+		b.Query("INSERT INTO notify_all (channel_id, user_id) VALUES (?, ?)", channelID, userID)
+	} else {
+		b.Query("DELETE FROM notify_all WHERE channel_id = ? AND user_id = ?", channelID, userID)
+	}
+	return r.execBatch(b)
 }
 
-func (r *Repository) IsMuted(ctx context.Context, userID, channelID gocql.UUID) (bool, error) {
+// NotifyLevel returns the level a user chose for a channel, empty for its
+// default.
+func (r *Repository) NotifyLevel(ctx context.Context, userID, channelID gocql.UUID) (models.NotifyLevel, error) {
 	var muted bool
-	err := r.query(ctx, "SELECT muted FROM channel_prefs WHERE user_id = ? AND channel_id = ?", userID, channelID).Scan(&muted)
+	var level string
+	err := r.query(ctx, "SELECT muted, notify FROM channel_prefs WHERE user_id = ? AND channel_id = ?", userID, channelID).Scan(&muted, &level)
 	if errors.Is(err, gocql.ErrNotFound) {
-		return false, nil
+		return "", nil
 	}
-	return muted, wrap(err)
+	return notifyLevel(muted, level), wrap(err)
+}
+
+// ListNotifyAll returns who chose to be notified of every message of a
+// channel, some of whom may have left it.
+func (r *Repository) ListNotifyAll(ctx context.Context, channelID gocql.UUID) ([]gocql.UUID, error) {
+	var out []gocql.UUID
+	iter := r.query(ctx, "SELECT user_id FROM notify_all WHERE channel_id = ?", channelID).Iter()
+	var id gocql.UUID
+	for iter.Scan(&id) {
+		out = append(out, id)
+	}
+	return out, wrap(iter.Close())
+}
+
+// notifyLevel reads a mute from before levels as nothing.
+func notifyLevel(muted bool, level string) models.NotifyLevel {
+	if level == "" && muted {
+		return models.NotifyNothing
+	}
+	return models.NotifyLevel(level)
 }
 
 // SetCleared hides a conversation's messages up to clearedID from a user.
@@ -403,16 +437,18 @@ func (r *Repository) ListCleared(ctx context.Context, userID gocql.UUID) (map[go
 	return out, wrap(iter.Close())
 }
 
-// ListMuted returns the channels a user muted.
-func (r *Repository) ListMuted(ctx context.Context, userID gocql.UUID) (map[gocql.UUID]bool, error) {
-	out := map[gocql.UUID]bool{}
-	iter := r.query(ctx, "SELECT channel_id, muted FROM channel_prefs WHERE user_id = ?", userID).Iter()
+// ListNotifyLevels returns the levels a user chose, by channel.
+func (r *Repository) ListNotifyLevels(ctx context.Context, userID gocql.UUID) (map[gocql.UUID]models.NotifyLevel, error) {
+	out := map[gocql.UUID]models.NotifyLevel{}
+	iter := r.query(ctx, "SELECT channel_id, muted, notify FROM channel_prefs WHERE user_id = ?", userID).Iter()
 	var id gocql.UUID
 	var muted bool
-	for iter.Scan(&id, &muted) {
-		if muted {
-			out[id] = true
+	var level string
+	for iter.Scan(&id, &muted, &level) {
+		if l := notifyLevel(muted, level); l != "" {
+			out[id] = l
 		}
+		muted, level = false, ""
 	}
 	return out, wrap(iter.Close())
 }

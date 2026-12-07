@@ -222,7 +222,8 @@ type (
 	}
 )
 
-// ListMuted replies with the ids of the channels the caller muted.
+// ListMuted replies with the caller's chosen notify levels, a
+// *pb.ListMutedChannelsResponse.
 type ListMuted struct{ P *models.Principal }
 
 type Done struct{}

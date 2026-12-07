@@ -2,12 +2,14 @@ package io.github.ssenerg.gochat.core
 
 import com.squareup.wire.ofEpochSecond
 import gochat.v1.Channel
+import gochat.v1.ChannelMuted
 import gochat.v1.ChannelType
 import gochat.v1.Event
 import gochat.v1.ListChannelsResponse
 import gochat.v1.ListMutedChannelsResponse
 import gochat.v1.Message
 import gochat.v1.MessagePosted
+import gochat.v1.NotifyLevel
 import gochat.v1.Status
 import gochat.v1.User
 import io.github.ssenerg.gochat.core.api.ApiClient
@@ -25,6 +27,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** The session follows the web's rules for what notifies and what counts. */
@@ -34,15 +37,20 @@ class ChatSessionTest {
     private val town = Channel(id = "c-town", team_id = "t1", name = "town", display_name = "Town", type = ChannelType.CHANNEL_TYPE_PUBLIC)
     private val quiet = Channel(id = "c-quiet", team_id = "t1", name = "quiet", display_name = "Quiet", type = ChannelType.CHANNEL_TYPE_PUBLIC)
     private val direct = Channel(id = "c-bob", team_id = "t1", type = ChannelType.CHANNEL_TYPE_DIRECT, peer = bob)
+    private val loud = Channel(id = "c-loud", team_id = "t1", name = "loud", display_name = "Loud", type = ChannelType.CHANNEL_TYPE_PUBLIC)
+    private val hushed = Channel(id = "c-hushed", team_id = "t1", type = ChannelType.CHANNEL_TYPE_DIRECT, peer = bob)
 
     private class Opened(val session: ChatSession, val notices: List<Notice>)
 
-    /** Ann's session in team t1, with "quiet" muted. */
+    /** Ann's session in team t1: "quiet" muted as a server before levels lists it, "loud" at all, "hushed" at mentions. */
     private suspend fun TestScope.open(me: User = ann): Opened {
         val calls = Caller { method, _ ->
             when (method.substringAfterLast('/')) {
-                "ListChannels" -> ListChannelsResponse(channels = listOf(town, quiet, direct)).encode()
-                "ListMutedChannels" -> ListMutedChannelsResponse(channel_ids = listOf(quiet.id)).encode()
+                "ListChannels" -> ListChannelsResponse(channels = listOf(town, quiet, direct, loud, hushed)).encode()
+                "ListMutedChannels" -> ListMutedChannelsResponse(
+                    channel_ids = listOf(quiet.id),
+                    levels = mapOf(loud.id to NotifyLevel.NOTIFY_LEVEL_ALL, hushed.id to NotifyLevel.NOTIFY_LEVEL_MENTIONS),
+                ).encode()
                 else -> throw ApiException(ApiException.NOT_FOUND, "not found")
             }
         }
@@ -50,7 +58,7 @@ class ChatSessionTest {
         val notices = mutableListOf<Notice>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { session.notices.collect { notices += it } }
         session.selectTeam("t1")
-        session.state.first { it.channels.isNotEmpty() && it.muted.isNotEmpty() }
+        session.state.first { it.channels.isNotEmpty() && it.levels.isNotEmpty() }
         return Opened(session, notices)
     }
 
@@ -101,6 +109,34 @@ class ChatSessionTest {
         o.session.event(posted(quiet, "hey @ann"))
         assertTrue(o.notices.isEmpty())
         assertEquals(1, o.session.mentions(quiet))
+    }
+
+    @Test
+    fun levelsPickTheNotices() = runTest {
+        val o = open()
+        o.session.event(posted(loud, "hello all"))
+        o.session.event(posted(hushed, "psst"))
+        o.session.event(posted(hushed, "psst @ann"))
+        assertEquals(listOf("Bob in #Loud", "Bob"), o.notices.map { it.title })
+        // A conversation counts each message, whatever its level.
+        assertEquals(2, o.session.mentions(hushed))
+    }
+
+    @Test
+    fun theLevelFollowsItsUpdates() = runTest {
+        val o = open()
+        val st = { o.session.state.value }
+        assertEquals(NotifyLevel.NOTIFY_LEVEL_MENTIONS, st().level(town.id, conversation = false))
+        assertEquals(NotifyLevel.NOTIFY_LEVEL_ALL, st().level(direct.id, conversation = true))
+        o.session.event(Event(channel_muted = ChannelMuted(channel_id = town.id, muted = true, level = NotifyLevel.NOTIFY_LEVEL_NOTHING)))
+        assertTrue(st().isMuted(town.id))
+        o.session.event(Event(channel_muted = ChannelMuted(channel_id = town.id, level = NotifyLevel.NOTIFY_LEVEL_ALL)))
+        assertEquals(NotifyLevel.NOTIFY_LEVEL_ALL, st().level(town.id, conversation = false))
+        // A server before levels sends only the mute.
+        o.session.event(Event(channel_muted = ChannelMuted(channel_id = quiet.id)))
+        assertFalse(st().isMuted(quiet.id))
+        o.session.event(Event(channel_muted = ChannelMuted(channel_id = quiet.id, muted = true)))
+        assertTrue(st().isMuted(quiet.id))
     }
 
     @Test

@@ -24,20 +24,20 @@ import (
 	"github.com/ssenerg/gochat/internal/services/users"
 )
 
-// fakeRepo keeps devices, sessions, people and mutes in memory.
+// fakeRepo keeps devices, sessions, people and notify levels in memory.
 type fakeRepo struct {
 	mu       sync.Mutex
 	devices  map[string]*models.PushDevice
 	holders  map[string]string
 	sessions map[string]*models.Session
 	users    map[gocql.UUID]*models.User
-	muted    map[string]bool
+	levels   map[string]models.NotifyLevel
 }
 
 func newFakeRepo() *fakeRepo {
 	return &fakeRepo{
 		devices: map[string]*models.PushDevice{}, holders: map[string]string{},
-		sessions: map[string]*models.Session{}, users: map[gocql.UUID]*models.User{}, muted: map[string]bool{},
+		sessions: map[string]*models.Session{}, users: map[gocql.UUID]*models.User{}, levels: map[string]models.NotifyLevel{},
 	}
 }
 
@@ -144,10 +144,29 @@ func (f *fakeRepo) GetUserIDByUsername(_ context.Context, name string) (gocql.UU
 	return gocql.UUID{}, ierrors.NotFound("not found")
 }
 
-func (f *fakeRepo) IsMuted(_ context.Context, userID, channelID gocql.UUID) (bool, error) {
+func (f *fakeRepo) NotifyLevel(_ context.Context, userID, channelID gocql.UUID) (models.NotifyLevel, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.muted[userID.String()+"/"+channelID.String()], nil
+	return f.levels[userID.String()+"/"+channelID.String()], nil
+}
+
+func (f *fakeRepo) ListNotifyAll(_ context.Context, channelID gocql.UUID) ([]gocql.UUID, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []gocql.UUID
+	for key, l := range f.levels {
+		user, channel, _ := strings.Cut(key, "/")
+		if id, ok := ids.Parse(user); ok && channel == channelID.String() && l == models.NotifyAll {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeRepo) setLevel(p *models.Principal, channelID gocql.UUID, l models.NotifyLevel) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.levels[p.UserID.String()+"/"+channelID.String()] = l
 }
 
 func (f *fakeRepo) GetUser(_ context.Context, id gocql.UUID) (*models.User, error) {
@@ -509,6 +528,60 @@ func TestWhoIsPushed(t *testing.T) {
 	}
 }
 
+func TestPushFollowsNotifyLevels(t *testing.T) {
+	f := newFixture(t)
+	ann, bob, cat, dan, eve := f.person("ann"), f.person("bob"), f.person("cat"), f.person("dan"), f.person("eve")
+	for _, p := range []*models.Principal{bob, cat, dan, eve} {
+		f.register(p, pb.PushPlatform_PUSH_PLATFORM_FCM, fcmToken(f.user(p).Username))
+	}
+	team, channel, group := ids.New(), ids.New(), ids.New()
+	// In the channel bob hears all, cat is at the default, mentions, and
+	// dan hears nothing; eve chose all and left.
+	f.repo.setLevel(bob, channel, models.NotifyAll)
+	f.repo.setLevel(dan, channel, models.NotifyNothing)
+	f.repo.setLevel(eve, channel, models.NotifyAll)
+	// In the group cat is at the default, all, and bob at mentions.
+	f.repo.setLevel(bob, group, models.NotifyMentions)
+	pushed := func(msg Posted) []string {
+		f.post(msg)
+		out := []string{}
+		for _, d := range f.fcm.take() {
+			out = append(out, strings.TrimRight(strings.TrimPrefix(d.token, "fcm:"), "x"))
+		}
+		slices.Sort(out)
+		return out
+	}
+	inChannel := func(content string, participants ...string) Posted {
+		m := message(f.user(ann), channel, content)
+		if len(participants) > 0 {
+			m.RootId = ids.NewTime().String()
+		}
+		return Posted{Message: m, TeamID: team, ChannelName: "general", Members: members(ann, bob, cat, dan), Participants: participants}
+	}
+	inGroup := func(content string) Posted {
+		return Posted{Message: message(f.user(ann), group, content), TeamID: team, Conversation: true, Members: members(ann, bob, cat)}
+	}
+	cases := []struct {
+		name string
+		msg  Posted
+		want []string
+	}{
+		{"a plain message", inChannel("hello"), []string{"bob"}},
+		{"a mention of each", inChannel("@bob @cat @dan @eve"), []string{"bob", "cat"}},
+		{"@channel", inChannel("@channel standup"), []string{"bob", "cat"}},
+		{"@here", inChannel("@here standup"), []string{"bob"}},
+		{"a reply in cat's and dan's thread", inChannel("agreed", cat.UserID.String(), dan.UserID.String()), []string{"bob", "cat"}},
+		{"a plain group message", inGroup("hi"), []string{"cat"}},
+		{"a group mention of bob", inGroup("@bob hi"), []string{"bob", "cat"}},
+		{"@all in the group", inGroup("@all hi"), []string{"bob", "cat"}},
+	}
+	for _, c := range cases {
+		if got := pushed(c.msg); !slices.Equal(got, c.want) {
+			t.Errorf("%s pushed to %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestPushRespectsMuteAndDND(t *testing.T) {
 	f := newFixture(t)
 	ann, bob := f.person("ann"), f.person("bob")
@@ -522,11 +595,11 @@ func TestPushRespectsMuteAndDND(t *testing.T) {
 		t.Fatal("not pushed")
 	}
 
-	f.repo.muted[bob.UserID.String()+"/"+dm.String()] = true
+	f.repo.setLevel(bob, dm, models.NotifyNothing)
 	if send() != 0 {
 		t.Fatal("pushed in a muted conversation")
 	}
-	delete(f.repo.muted, bob.UserID.String()+"/"+dm.String())
+	f.repo.setLevel(bob, dm, "")
 
 	f.repo.users[bob.UserID].Status = "dnd"
 	if send() != 0 {

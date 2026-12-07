@@ -63,7 +63,7 @@ type (
 		lists  *render.Lists
 	}
 	railReady    struct{ rail *render.Rail }
-	mutedReady   struct{ ids []string }
+	mutedReady   struct{ levels map[string]pb.NotifyLevel }
 	savedReady   struct{ ids []string }
 	blockedReady struct{ ids []string }
 	// refetched is a message read again to show it as it now is.
@@ -102,9 +102,10 @@ type session struct {
 	unread   map[string]bool
 	peers    map[string]bool
 	directs  map[string]bool
-	// muted holds the channels the user muted, names the sidebar's titles.
-	muted map[string]bool
-	names map[string]string
+	// levels holds the notify levels of the channels the session knows,
+	// names the sidebar's titles.
+	levels map[string]pb.NotifyLevel
+	names  map[string]string
 	// saved holds the messages the user saved, blocked the people they
 	// blocked.
 	saved   map[string]bool
@@ -159,7 +160,7 @@ func NewSession(d *Deps, connID uint64, call drpc.Call, ws *websocket.Conn, in *
 			sidebar:  make(map[string]bool),
 			mentions: make(map[string]int),
 			unread:   make(map[string]bool),
-			muted:    make(map[string]bool),
+			levels:   make(map[string]pb.NotifyLevel),
 			saved:    make(map[string]bool),
 			blocked:  make(map[string]bool),
 			peerOf:   make(map[string]string),
@@ -215,7 +216,7 @@ func (s *session) Receive(c *actor.Context) {
 			if err != nil {
 				return nil
 			}
-			return mutedReady{ids: res.ChannelIds}
+			return mutedReady{levels: res.Levels}
 		})
 		s.rpc(c, func(ctx context.Context) any {
 			res, err := s.Client.Messages.ListSaved(ctx, &pb.ListSavedRequest{IdsOnly: true})
@@ -308,9 +309,7 @@ func (s *session) Receive(c *actor.Context) {
 	case railReady:
 		s.fragment("team-rail", msg.rail)
 	case mutedReady:
-		for _, id := range msg.ids {
-			s.muted[id] = true
-		}
+		maps.Copy(s.levels, msg.levels)
 	case savedReady:
 		for _, id := range msg.ids {
 			s.saved[id] = true
@@ -496,7 +495,7 @@ func (s *session) adopt(c *actor.Context, sb *Sidebar, shown bool) {
 	for _, it := range sb.items {
 		s.sidebar[it.id] = true
 		s.mentions[it.id] = it.mentions
-		s.muted[it.id] = it.muted
+		s.levels[it.id] = it.level
 		if it.name != "" {
 			s.names[it.id] = it.name
 		}
@@ -760,12 +759,12 @@ func (s *session) view(c *actor.Context, f *clientFrame) {
 // user, in a direct conversation, by mention or in a thread they take part
 // in. The tab shows it when it is in the background or elsewhere.
 func (s *session) notify(m *pb.Message, participants []string) {
-	if s.muted[m.ChannelId] || s.blocked[m.GetAuthor().GetId()] || (s.dnd && (s.dndUntil.IsZero() || time.Now().Before(s.dndUntil))) {
+	level := s.level(m.ChannelId)
+	if level == pb.NotifyLevel_NOTIFY_LEVEL_NOTHING || s.blocked[m.GetAuthor().GetId()] || (s.dnd && (s.dndUntil.IsZero() || time.Now().Before(s.dndUntil))) {
 		return
 	}
-	direct := s.directs[m.ChannelId]
 	reply := m.RootId != "" && slices.Contains(participants, s.user.Id)
-	if !direct && !reply && !render.Mentions(m, s.user) {
+	if level != pb.NotifyLevel_NOTIFY_LEVEL_ALL && !reply && !render.Mentions(m, s.user) {
 		return
 	}
 	n := render.Notice{Title: render.DisplayName(m.Author), Body: render.Excerpt(m), URL: "/c/" + m.ChannelId, Tag: m.Id}
@@ -777,6 +776,17 @@ func (s *session) notify(m *pb.Message, participants []string) {
 		n.Title += " in " + s.names[m.ChannelId]
 	}
 	s.fragment("notify", map[string]any{"Notice": n, "Channel": m.ChannelId, "Root": m.RootId})
+}
+
+// level is a channel's notify level, its default when the session has none.
+func (s *session) level(channelID string) pb.NotifyLevel {
+	if l, ok := s.levels[channelID]; ok {
+		return l
+	}
+	if s.directs[channelID] {
+		return pb.NotifyLevel_NOTIFY_LEVEL_ALL
+	}
+	return pb.NotifyLevel_NOTIFY_LEVEL_MENTIONS
 }
 
 // mentioned counts one more unread mention in a sidebar channel.
@@ -889,7 +899,7 @@ func (s *session) event(c *actor.Context, ev *pb.Event) {
 		} else if !mine && !ignored && s.sidebar[m.ChannelId] {
 			if s.direct(m.ChannelId) || render.Mentions(m, s.user) {
 				s.mentioned(m.ChannelId)
-			} else if s.mentions[m.ChannelId] == 0 && !s.muted[m.ChannelId] && !s.unread[m.ChannelId] {
+			} else if s.mentions[m.ChannelId] == 0 && s.level(m.ChannelId) != pb.NotifyLevel_NOTIFY_LEVEL_NOTHING && !s.unread[m.ChannelId] {
 				// Once, until the channel is read.
 				s.unread[m.ChannelId] = true
 				s.fragment("unread", m.ChannelId)
@@ -918,7 +928,8 @@ func (s *session) event(c *actor.Context, ev *pb.Event) {
 			s.loadSidebar(c, true)
 		}
 		if ch.Id == s.channelID {
-			ch.Muted = s.muted[ch.Id]
+			ch.NotifyLevel = s.level(ch.Id)
+			ch.Muted = ch.NotifyLevel == pb.NotifyLevel_NOTIFY_LEVEL_NOTHING
 			view := &render.ChannelView{
 				Team: &pb.Team{Id: s.teamID, Name: s.teamName}, Channel: ch, Title: render.Title(ch),
 				Member: true, Moderator: s.moderator, Archived: ch.ArchivedAt != nil, OOB: true,
@@ -951,7 +962,7 @@ func (s *session) event(c *actor.Context, ev *pb.Event) {
 			s.fragment("pins-button", map[string]any{"Team": s.teamName, "Channel": d.ChannelId, "Count": d.Count, "OOB": true})
 		}
 	case *pb.Event_ChannelMuted:
-		s.muted[p.ChannelMuted.ChannelId] = p.ChannelMuted.Muted
+		s.levels[p.ChannelMuted.ChannelId] = p.ChannelMuted.Level
 		if s.sidebar[p.ChannelMuted.ChannelId] {
 			s.loadSidebar(c, true)
 		}

@@ -329,7 +329,7 @@ private fun RowShell(active: Boolean, onClick: () -> Unit, content: @Composable 
 @Composable
 private fun ChannelRow(ch: Channel, st: ChatState, active: Boolean, onClick: () -> Unit) {
     val colors = LocalChatColors.current
-    val muted = ch.id in st.muted
+    val muted = st.isMuted(ch.id)
     val unread = ch.isUnread() && !active && !muted
     RowShell(active, onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -396,7 +396,7 @@ private fun VoiceRow(ch: Channel, state: VoiceChannelState?, active: Boolean, co
 @Composable
 private fun ConversationRow(ch: Channel, st: ChatState, active: Boolean, onClick: () -> Unit) {
     val colors = LocalChatColors.current
-    val unread = ch.isUnread() && !active && ch.id !in st.muted
+    val unread = ch.isUnread() && !active && !st.isMuted(ch.id)
     RowShell(active, onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val peer = ch.peer
