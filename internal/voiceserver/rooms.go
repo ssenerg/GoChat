@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/anthdm/hollywood/actor"
 	"go.uber.org/zap"
@@ -43,11 +44,29 @@ type rooms struct {
 	// stopping are the rooms told to stop, each done once it has.
 	stopping []context.Context
 	seq      uint64
+	// gone holds the sessions the chat server ended lately: one may end
+	// before its peer reaches its room, which would then keep a peer the
+	// chat server no longer counts.
+	gone map[string]endedSession
 }
+
+type endedSession struct {
+	reason string
+	at     time.Time
+}
+
+// endedMemory is how long an ended session is remembered: longer than a
+// claimed peer takes to reach its room.
+const endedMemory = time.Minute
+
+// errEnded turns away a peer whose session the chat server ended.
+type errEnded struct{ reason string }
+
+func (e *errEnded) Error() string { return e.reason }
 
 func newRooms(logger *zap.Logger, cfg *Config, media *Media, link *actor.PID) actor.Producer {
 	return func() actor.Receiver {
-		return &rooms{logger: logger, cfg: cfg, media: media, link: link, byID: make(map[string]*roomEntry)}
+		return &rooms{logger: logger, cfg: cfg, media: media, link: link, byID: make(map[string]*roomEntry), gone: make(map[string]endedSession)}
 	}
 }
 
@@ -61,6 +80,11 @@ func (r *rooms) Receive(c *actor.Context) {
 			<-done.Done()
 		}
 	case addPeer:
+		if g, ok := r.gone[msg.session]; ok {
+			delete(r.gone, msg.session)
+			actors.Reply(c, &errEnded{reason: g.reason})
+			return
+		}
 		e := r.byID[msg.channelID]
 		if e == nil {
 			r.seq++
@@ -86,6 +110,13 @@ func (r *rooms) Receive(c *actor.Context) {
 			c.Send(e.pid, msg.msg)
 		}
 	case disconnect:
+		now := time.Now()
+		for session, g := range r.gone {
+			if now.Sub(g.at) > endedMemory {
+				delete(r.gone, session)
+			}
+		}
+		r.gone[msg.session] = endedSession{reason: msg.reason, at: now}
 		if e := r.byID[msg.channelID]; e != nil {
 			c.Send(e.pid, removePeer{session: msg.session, code: closeDisconnected, reason: msg.reason})
 		}

@@ -43,6 +43,8 @@ type fakeRepo struct {
 	bots         map[gocql.UUID]*models.Bot
 	invites      map[string]*models.Invite
 	challenges   map[string]*models.MFAChallenge
+	// racing runs as a session is created, as a change made meanwhile.
+	racing func()
 	*ssoRows
 }
 
@@ -130,6 +132,9 @@ func (f *fakeRepo) Bootstrapped(context.Context) (bool, error) {
 }
 
 func (f *fakeRepo) CreateSession(_ context.Context, s *models.Session) error {
+	if f.racing != nil {
+		f.racing()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c := *s
@@ -389,6 +394,31 @@ func (f *fixture) forgotten() push.Forget {
 		f.t.Fatal("push was not told of a revocation")
 		return push.Forget{}
 	}
+}
+
+func TestASignInRacingAPasswordChangeFails(t *testing.T) {
+	f := newFixture(t, nil)
+	bob := f.user("bob", models.SystemRoleUser)
+	f.repo.racing = func() {
+		f.repo.mu.Lock()
+		f.repo.users[bob.ID].PasswordHash = password.Hash("a new password", testPassword)
+		f.repo.mu.Unlock()
+	}
+	_, err := ask[*LoginResult](f, Login{Login: "bob", Password: "bob-password", IP: "10.0.0.2"})
+	if !ierrors.Is(err, ierrors.CodeUnauthenticated) {
+		t.Fatalf("a sign-in with the old password: %v", err)
+	}
+	if list, _ := f.repo.ListUserSessions(context.Background(), bob.ID); len(list) != 0 {
+		t.Fatalf("%d sessions outlived the change", len(list))
+	}
+	// A change that keeps the password, as another sign-in's rehash, stands.
+	carol := f.user("carol", models.SystemRoleUser)
+	f.repo.racing = func() {
+		f.repo.mu.Lock()
+		f.repo.users[carol.ID].PasswordHash = password.Hash("carol-password", testPassword)
+		f.repo.mu.Unlock()
+	}
+	f.login(carol, "10.0.0.3")
 }
 
 func TestRevocationsForgetDevices(t *testing.T) {

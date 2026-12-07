@@ -237,7 +237,11 @@ type Message struct {
 	ReplyCount   int          `db:"reply_count"`
 	LastReplyAt  time.Time    `db:"last_reply_at"`
 	Participants []gocql.UUID `db:"participants"`
-	Pinned       bool         `db:"pinned"`
+	// Followers chose to follow the thread without replying; Unfollowed
+	// chose to stop, though they replied.
+	Followers  []gocql.UUID `db:"followers"`
+	Unfollowed []gocql.UUID `db:"unfollowed"`
+	Pinned     bool         `db:"pinned"`
 	// Markup holds the buttons a bot put under the message, a pb.Markup.
 	Markup []byte `db:"markup"`
 	// LinkPreview is the card of its first link, a pb.LinkPreview;

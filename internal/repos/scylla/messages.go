@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	messageColumns = "channel_id, bucket, id, user_id, content, attachments, edited_at, reply_count, last_reply_at, participants, pinned, markup, link_preview, no_link_preview, author_name"
+	messageColumns = "channel_id, bucket, id, user_id, content, attachments, edited_at, reply_count, last_reply_at, participants, followers, unfollowed, pinned, markup, link_preview, no_link_preview, author_name"
 	replyColumns   = "channel_id, root_id, id, user_id, content, attachments, edited_at, pinned, markup, link_preview, no_link_preview, author_name"
 )
 
@@ -251,8 +251,19 @@ func (r *Repository) SetThreadSummary(ctx context.Context, root *models.Message,
 		return wrap(r.query(ctx, "UPDATE messages SET reply_count = ?, last_reply_at = ? WHERE channel_id = ? AND bucket = ? AND id = ?",
 			count, lastAt, root.ChannelID, root.Bucket, root.ID).ExecRelease())
 	}
-	return wrap(r.query(ctx, "UPDATE messages SET reply_count = ?, last_reply_at = ?, participants = participants + ? WHERE channel_id = ? AND bucket = ? AND id = ?",
-		count, lastAt, []gocql.UUID{participant}, root.ChannelID, root.Bucket, root.ID).ExecRelease())
+	// Replying follows the thread again.
+	return wrap(r.query(ctx, "UPDATE messages SET reply_count = ?, last_reply_at = ?, participants = participants + ?, unfollowed = unfollowed - ? WHERE channel_id = ? AND bucket = ? AND id = ?",
+		count, lastAt, []gocql.UUID{participant}, []gocql.UUID{participant}, root.ChannelID, root.Bucket, root.ID).ExecRelease())
+}
+
+// FollowThread records that userIDs chose to follow the thread of rootID,
+// or with follow false to stop.
+func (r *Repository) FollowThread(ctx context.Context, channelID, rootID gocql.UUID, userIDs []gocql.UUID, follow bool) error {
+	q := "UPDATE messages SET followers = followers + ?, unfollowed = unfollowed - ? WHERE channel_id = ? AND bucket = ? AND id = ?"
+	if !follow {
+		q = "UPDATE messages SET followers = followers - ?, unfollowed = unfollowed + ? WHERE channel_id = ? AND bucket = ? AND id = ?"
+	}
+	return wrap(r.query(ctx, q, userIDs, userIDs, channelID, ids.BucketOf(rootID), rootID).ExecRelease())
 }
 
 // Reaction is one person's emoji on a message.

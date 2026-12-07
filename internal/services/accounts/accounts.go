@@ -507,12 +507,44 @@ func (w *worker) login(ctx context.Context, msg Login) (*LoginResult, error) {
 	if user.Deactivated {
 		return nil, ierrors.New(ierrors.CodePermissionDenied, "account is deactivated")
 	}
+	rehashed := ""
 	if rehash {
-		if err := w.Repo.UpdatePassword(ctx, user.ID, password.Hash(msg.Password, w.Cfg.Password), time.Now().UTC()); err != nil {
+		rehashed = password.Hash(msg.Password, w.Cfg.Password)
+		if err := w.Repo.UpdatePassword(ctx, user.ID, rehashed, time.Now().UTC()); err != nil {
 			w.Logger.Warn("failed to rehash password", zap.Error(err))
 		}
 	}
-	return w.signIn(ctx, user, msg.IP, msg.UserAgent)
+	res, err := w.signIn(ctx, user, msg.IP, msg.UserAgent)
+	if err != nil || res.Session == nil {
+		return res, err
+	}
+	if err := w.signInStands(ctx, user, rehashed, msg.Password, res.Session); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// signInStands undoes a new session when the password changed, or two-factor
+// was turned on, while it was made: that change listed the sessions to end
+// before this one existed.
+func (w *worker) signInStands(ctx context.Context, user *models.User, rehashed, pass string, s *pb.Session) error {
+	cur, err := w.Repo.GetUser(ctx, user.ID)
+	stands := err == nil && !cur.TOTPEnabled && !cur.Deactivated
+	if stands && cur.PasswordHash != user.PasswordHash && cur.PasswordHash != rehashed {
+		// Another sign-in may have rehashed the same password.
+		ok, _, verr := password.Verify(pass, cur.PasswordHash, w.Cfg.Password)
+		stands = verr == nil && ok
+	}
+	if stands {
+		return nil
+	}
+	if derr := w.Repo.DeleteSession(ctx, secure.Hash(s.Token), user.ID); derr != nil {
+		w.Logger.Error("failed to undo a sign-in that raced a change", zap.String("user", user.ID.String()), zap.Error(derr))
+	}
+	if err != nil {
+		return err
+	}
+	return errBadCredentials
 }
 
 // signIn opens a session for someone who proved who they are, or first a
