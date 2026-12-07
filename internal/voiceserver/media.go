@@ -94,6 +94,8 @@ func NewMedia(cfg *ICEConfig) (*Media, error) {
 		tcp := webrtc.NewICETCPMux(nil, ln, 8)
 		media.closers = append(media.closers, tcp)
 		se.SetICETCPMux(tcp)
+		// Only accept: active TCP would dial any address a peer names.
+		se.DisableActiveTCP(true)
 		networks = append(networks, webrtc.NetworkTypeTCP4, webrtc.NetworkTypeTCP6)
 	}
 	se.SetNetworkTypes(networks)

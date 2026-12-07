@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -306,6 +307,52 @@ func TestWebhooksStopAsAHookEnds(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("the webhooks never stopped")
 		}
+	}
+}
+
+// flakyList fails to list the webhooks once.
+type flakyList struct {
+	*memRepo
+	failed atomic.Bool
+}
+
+func (r *flakyList) ListWebhooks(context.Context) ([]*models.Bot, error) {
+	if !r.failed.Swap(true) {
+		return nil, ierrors.Unavailable("timed out")
+	}
+	return []*models.Bot{r.bot}, nil
+}
+
+func TestWebhooksStartAfterAFailedList(t *testing.T) {
+	defer func(d time.Duration) { listRetry = d }(listRetry)
+	listRetry = 10 * time.Millisecond
+	engine, err := actor.NewEngine(actor.NewEngineConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	listened := make(chan gocql.UUID, 1)
+	upd := engine.SpawnFunc(func(c *actor.Context) {
+		if l, ok := c.Message().(updates.Listen); ok {
+			select {
+			case listened <- l.UserID:
+			default:
+			}
+		}
+	}, "updates")
+	botID := ids.New()
+	repo := &flakyList{memRepo: &memRepo{bot: &models.Bot{ID: botID}}}
+	hooks := engine.Spawn(Webhooks(&WebhookDeps{
+		Deps:    &Deps{Logger: zap.NewNop(), Repo: repo, Engine: engine, Cfg: &Config{OpTimeout: time.Second}},
+		Updates: upd,
+	}), "webhooks")
+	defer engine.Poison(hooks)
+	select {
+	case id := <-listened:
+		if id != botID {
+			t.Fatalf("started %s", id)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no webhook started after the list failed once")
 	}
 }
 

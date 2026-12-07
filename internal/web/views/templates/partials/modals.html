@@ -232,7 +232,7 @@
   {{end}}
 </li>
 {{end}}
-{{with .MoreURL}}<li class="older" hx-get="{{.}}" hx-trigger="intersect once" hx-swap="outerHTML"><span class="spinner" aria-label="Loading more members"></span></li>{{end}}
+{{with .MoreURL}}<li class="older" hx-get="{{.}}" hx-trigger="intersect once" hx-target="this" hx-swap="outerHTML"><span class="spinner" aria-label="Loading more members"></span></li>{{end}}
 {{end}}
 
 {{define "invite"}}

@@ -542,7 +542,27 @@ class ChatSession internal constructor(
         val newest = timelines[channelId]?.state?.value?.messages?.firstOrNull()?.id ?: ch.last_message_id
         if (newest.isEmpty() || (ch.mention_count == 0 && !newer(newest, ch.last_read_id))) return
         updateChannel(channelId) { it.copy(last_read_id = newest, mention_count = 0) }
+        unsentReads.remove(channelId)
         scope.launch { runCatching { api.markRead(channelId, newest) } }
+    }
+
+    // Read marks of messages that arrive on screen go at most once a
+    // second: one per message would outrun the socket's frame limit.
+    private val unsentReads = mutableMapOf<String, String>()
+    private val unsentThreadReads = mutableSetOf<Pair<String, String>>()
+    private var reading: Job? = null
+
+    private fun sendReads() {
+        if (reading?.isActive == true) return
+        reading = scope.launch {
+            delay(READ_MARK_MS)
+            val reads = unsentReads.toMap().also { unsentReads.clear() }
+            val threads = unsentThreadReads.toList().also { unsentThreadReads.clear() }
+            scope.launch {
+                reads.forEach { (channelId, id) -> runCatching { api.markRead(channelId, id) } }
+                threads.forEach { (channelId, rootId) -> runCatching { api.markThreadRead(channelId, rootId) } }
+            }
+        }
     }
 
     private fun updateChannel(id: String, f: (Channel) -> Channel) {
@@ -1013,7 +1033,10 @@ class ChatSession internal constructor(
             if (!mine && !ignored && !elsewhere && !looking && st.me.id in participants) {
                 _state.update { it.copy(threadsUnread = it.threadsUnread + 1) }
             }
-            if (looking && !mine) scope.launch { runCatching { api.markThreadRead(m.channel_id, m.root_id) } }
+            if (looking && !mine) {
+                unsentThreadReads += m.channel_id to m.root_id
+                sendReads()
+            }
             // A reply that mentions the person counts on its channel's badge.
             if (!mine && !ignored && !elsewhere && !looking && visibleChannel != m.channel_id && m.mentions(st.me)) {
                 updateChannel(m.channel_id) { it.copy(mention_count = it.mention_count + 1) }
@@ -1038,7 +1061,10 @@ class ChatSession internal constructor(
             }
             c
         }
-        if (looking && !mine) scope.launch { runCatching { api.markRead(m.channel_id, m.id) } }
+        if (looking && !mine) {
+            if (newer(m.id, unsentReads[m.channel_id].orEmpty())) unsentReads[m.channel_id] = m.id
+            sendReads()
+        }
     }
 
     /**
@@ -1095,6 +1121,7 @@ class ChatSession internal constructor(
         private const val KEPT_VIEWS = 8
         private const val TYPING_EVERY_MS = 3_000L
         private const val SAVE_PTS_MS = 2_000L
+        private const val READ_MARK_MS = 1_000L
         private const val MAX_NOTIFIED = 200
         private val REGISTER_RETRY = 15.seconds
         private val REGISTER_RETRY_MAX = 5.minutes

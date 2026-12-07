@@ -41,6 +41,9 @@ const (
 	idleCheck = 30 * time.Second
 )
 
+// listRetry is how long a failed listing of the webhooks waits to try again.
+var listRetry = 30 * time.Second
+
 var secretRe = regexp.MustCompile(`^[A-Za-z0-9_-]{0,256}$`)
 
 // JSON is how the HTTP Bot API and webhooks write updates: protobuf's JSON
@@ -231,7 +234,8 @@ func (h *webhooks) startAll(engine *actor.Engine, self *actor.PID) {
 	defer cancel()
 	list, err := h.Repo.ListWebhooks(ctx)
 	if err != nil {
-		h.Logger.Error("failed to list the webhooks", zap.Error(err))
+		h.Logger.Error("failed to list the webhooks, trying again", zap.Duration("in", listRetry), zap.Error(err))
+		time.AfterFunc(listRetry, func() { engine.Send(self, start{}) })
 		return
 	}
 	for _, b := range list {

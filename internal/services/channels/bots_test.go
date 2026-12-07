@@ -364,3 +364,31 @@ func TestABotWritesInTheConversationItOpened(t *testing.T) {
 		t.Fatalf("a bot the person blocked posted: %v", err)
 	}
 }
+
+// ownerRepo answers that the person owns the bot, and drops memberships.
+type ownerRepo struct {
+	Repo
+	owner, bot gocql.UUID
+}
+
+func (r *ownerRepo) ListBotIDs(_ context.Context, owner gocql.UUID) ([]gocql.UUID, error) {
+	if owner == r.owner {
+		return []gocql.UUID{r.bot}, nil
+	}
+	return nil, nil
+}
+
+func (r *ownerRepo) RemoveChannelMember(context.Context, *models.ChannelMember) error { return nil }
+
+func TestABotLeavesAPrivateChannelWithItsOwner(t *testing.T) {
+	for _, kind := range []models.ChannelKind{models.ChannelPrivate, models.ChannelPublic} {
+		a, _, _, person, bot := botChannel(t, kind, true)
+		a.Repo = &ownerRepo{Repo: a.Repo, owner: person, bot: bot}
+		if _, err := a.removeMember(RemoveMember{UserID: person, System: true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, stays := a.members[bot]; stays != (kind == models.ChannelPublic) {
+			t.Errorf("%s channel: the bot stays: %v", kind, stays)
+		}
+	}
+}

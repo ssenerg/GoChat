@@ -7,6 +7,8 @@ import gochat.v1.ChannelType
 import gochat.v1.Event
 import gochat.v1.ListChannelsResponse
 import gochat.v1.ListMutedChannelsResponse
+import gochat.v1.MarkChannelReadRequest
+import gochat.v1.MarkChannelReadResponse
 import gochat.v1.Message
 import gochat.v1.MessagePosted
 import gochat.v1.NotifyLevel
@@ -24,6 +26,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -42,15 +46,22 @@ class ChatSessionTest {
 
     private class Opened(val session: ChatSession, val notices: List<Notice>)
 
+    /** The read marks the session sent, as channel to message. */
+    private val marked = mutableListOf<Pair<String, String>>()
+
     /** Ann's session in team t1: "quiet" muted as a server before levels lists it, "loud" at all, "hushed" at mentions. */
     private suspend fun TestScope.open(me: User = ann): Opened {
-        val calls = Caller { method, _ ->
+        val calls = Caller { method, payload ->
             when (method.substringAfterLast('/')) {
                 "ListChannels" -> ListChannelsResponse(channels = listOf(town, quiet, direct, loud, hushed)).encode()
                 "ListMutedChannels" -> ListMutedChannelsResponse(
                     channel_ids = listOf(quiet.id),
                     levels = mapOf(loud.id to NotifyLevel.NOTIFY_LEVEL_ALL, hushed.id to NotifyLevel.NOTIFY_LEVEL_MENTIONS),
                 ).encode()
+                "MarkChannelRead" -> {
+                    MarkChannelReadRequest.ADAPTER.decode(payload).let { r -> marked += r.channel_id to r.message_id }
+                    MarkChannelReadResponse().encode()
+                }
                 else -> throw ApiException(ApiException.NOT_FOUND, "not found")
             }
         }
@@ -90,6 +101,20 @@ class ChatSessionTest {
         assertEquals(listOf("Bob in #Town", "Bob"), o.notices.map { it.title })
         assertEquals(1, o.session.mentions(town))
         assertEquals(1, o.session.mentions(direct))
+    }
+
+    @Test
+    fun messagesOnScreenAreMarkedReadOnceASecond() = runTest {
+        val o = open()
+        o.session.setVisible(town.id)
+        runCurrent()
+        marked.clear()
+        val last = (1..20).map { posted(town, "busy $it") }.onEach { o.session.event(it) }.last()
+        runCurrent()
+        assertTrue(marked.isEmpty())
+        advanceTimeBy(1_001)
+        runCurrent()
+        assertEquals(listOf(town.id to last.message_posted!!.message!!.id), marked)
     }
 
     @Test

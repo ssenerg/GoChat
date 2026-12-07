@@ -101,6 +101,8 @@ fun Composer(
     onSend: (text: String, attachmentIds: List<String>) -> Unit,
     onTyping: () -> Unit,
     upload: suspend (name: String, bytes: ByteArray, voice: Boolean, durationMs: Long) -> Attachment,
+    /** Runs work for as long as the session lasts, not the screen. */
+    inSession: (suspend () -> Unit) -> Unit,
     commands: (suspend (prefix: String) -> List<ChannelCommand>)? = null,
 ) {
     val toasts = LocalToasts.current
@@ -139,12 +141,13 @@ fun Composer(
     val recorder = rememberVoiceRecorder()
     var recording by remember { mutableStateOf(false) }
     var sendingVoice by remember { mutableStateOf(false) }
-    DisposableEffect(recorder) { onDispose { recorder.cancel() } }
+    // A recording on its way out outlives the screen.
+    DisposableEffect(recorder) { onDispose { if (!sendingVoice) recorder.cancel() } }
 
     fun finishRecording() {
         recording = false
         sendingVoice = true
-        scope.launch {
+        inSession {
             try {
                 val r = recorder.stop()
                 if (r == null) {

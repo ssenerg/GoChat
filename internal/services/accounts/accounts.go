@@ -814,12 +814,15 @@ func (w *worker) changePassword(ctx context.Context, msg ChangePassword) (Done, 
 	if err := w.Repo.UpdatePassword(ctx, user.ID, password.Hash(msg.NewPassword, w.Cfg.Password), time.Now().UTC()); err != nil {
 		return Done{}, err
 	}
-	revoked, err := w.Repo.DeleteUserSessions(ctx, user.ID, msg.P.SessionHash)
-	w.revoked(user.ID, revoked, false)
-	if err != nil {
-		return Done{}, err
-	}
-	return Done{}, nil
+	return Done{}, w.signOutOthers(ctx, msg.P)
+}
+
+// signOutOthers ends every session of p's user but p's own, after a change
+// to how they sign in.
+func (w *worker) signOutOthers(ctx context.Context, p *models.Principal) error {
+	revoked, err := w.Repo.DeleteUserSessions(ctx, p.UserID, p.SessionHash)
+	w.revoked(p.UserID, revoked, false)
+	return err
 }
 
 // lockTOTP runs fn holding the caller's two-factor settings.
@@ -893,6 +896,10 @@ func (w *worker) confirmTOTP(ctx context.Context, msg ConfirmTOTP) (RecoveryCode
 	}
 	w.failures.Reset(key)
 	w.Users.Invalidate(user.ID)
+	// The codes must reach the user: a failure here is only logged.
+	if err := w.signOutOthers(ctx, msg.P); err != nil {
+		w.Logger.Error("failed to sign out other sessions", zap.String("user", user.ID.String()), zap.Error(err))
+	}
 	return codes, nil
 }
 
@@ -916,5 +923,5 @@ func (w *worker) disableTOTP(ctx context.Context, msg DisableTOTP) (Done, error)
 		return Done{}, err
 	}
 	w.Users.Invalidate(user.ID)
-	return Done{}, nil
+	return Done{}, w.signOutOthers(ctx, msg.P)
 }
