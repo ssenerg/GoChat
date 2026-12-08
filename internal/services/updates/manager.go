@@ -244,7 +244,8 @@ func (a *account) handle(c *actor.Context, req request) {
 
 // push numbers ev in the account, logs it, then sends it: an update is
 // never seen before a difference could replay it. An update that cannot be
-// numbered is still sent, without its number.
+// numbered or logged is still sent, without its number: a reload would
+// hand an unlogged number out again.
 func (a *account) push(msg push) {
 	if a.retired() {
 		return
@@ -259,6 +260,8 @@ func (a *account) push(msg push) {
 		ctx, cancel := a.ctx()
 		if err := a.Repo.AppendAccountUpdate(ctx, a.id, e, a.stamp, a.Cfg.Retention); err != nil {
 			a.Logger.Warn("failed to log an update", zap.String("user", a.id.String()), zap.Error(err))
+			a.pts--
+			ev.Pts, ev.PtsCount = 0, 0
 		}
 		cancel()
 	}

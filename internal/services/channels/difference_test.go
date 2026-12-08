@@ -2,6 +2,7 @@ package channels
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -31,6 +32,7 @@ type withLog struct {
 	mu      sync.Mutex
 	log     []*scylla.LogEntry
 	dropped bool
+	fail    bool
 }
 
 func logged(r Repo) *withLog { return &withLog{Repo: r} }
@@ -47,6 +49,9 @@ func (w *withLog) ChannelPts(context.Context, gocql.UUID) (int64, error) {
 func (w *withLog) AppendChannelUpdate(_ context.Context, _ gocql.UUID, e *scylla.LogEntry, _ int64, _ time.Duration) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.fail {
+		return errors.New("down")
+	}
 	w.log = append(w.log, e)
 	return nil
 }
@@ -234,6 +239,23 @@ func TestUpdatesAreNumberedAndReplayed(t *testing.T) {
 	log.mu.Unlock()
 	if d := differenceOf(t, a, member, 1); !d.TooLong || d.Pts != 4 {
 		t.Fatalf("difference past the log's start: %+v", d)
+	}
+}
+
+func TestAnUnloggedUpdateGoesOutUnnumbered(t *testing.T) {
+	a, _, log, _ := newLoggedChannel(t, models.ChannelPublic)
+	pins := func() *pb.Event { return &pb.Event{Payload: &pb.Event_PinsChanged{PinsChanged: &pb.PinsChanged{}}} }
+	log.fail = true
+	lost := pins()
+	a.broadcast(lost)
+	log.fail = false
+	next := pins()
+	a.broadcast(next)
+	// A reload numbers from the log, so no number a client holds is missing
+	// from it.
+	pts, _ := log.ChannelPts(context.Background(), a.id)
+	if lost.Pts != 0 || lost.PtsChannelId != "" || next.Pts != 1 || pts != 1 {
+		t.Fatalf("unlogged %d %q, next %d, log at %d", lost.Pts, lost.PtsChannelId, next.Pts, pts)
 	}
 }
 

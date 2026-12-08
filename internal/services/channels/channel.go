@@ -226,11 +226,14 @@ func (a *channel) broadcast(ev *pb.Event, about ...*models.Message) {
 }
 
 // number gives ev the channel's next number and logs it, before anyone
-// sees it, so a difference read after it was seen finds it.
+// sees it, so a difference read after it was seen finds it. An update
+// that cannot be logged goes out without a number: a reload would hand
+// that number out again, and clients would drop its update as seen.
 func (a *channel) number(ev *pb.Event) {
 	a.pts++
 	ev.Pts, ev.PtsCount, ev.PtsChannelId = a.pts, 1, a.id.String()
-	if cu := ev.GetChannelUpdated(); cu != nil {
+	cu := ev.GetChannelUpdated()
+	if cu != nil {
 		cu.Channel.Pts = a.pts
 	}
 	e := updates.Entry(ev)
@@ -240,6 +243,11 @@ func (a *channel) number(ev *pb.Event) {
 	defer cancel()
 	if err := a.Repo.AppendChannelUpdate(ctx, a.id, e, a.stamp, a.UpdatesCfg.Retention); err != nil {
 		a.Logger.Warn("failed to log a channel update", zap.String("channel", a.id.String()), zap.Error(err))
+		a.pts--
+		ev.Pts, ev.PtsCount, ev.PtsChannelId = 0, 0, ""
+		if cu != nil {
+			cu.Channel.Pts = a.pts
+		}
 	}
 }
 
@@ -616,15 +624,20 @@ func (a *channel) post(msg Post) (*pb.Message, error) {
 }
 
 func (a *channel) doc(m *models.Message) index.Doc {
+	return index.Doc{
+		Scopes:  a.scopes(),
+		Posting: scylla.Posting{MessageID: m.ID, ChannelID: a.id, RootID: m.RootID, UserID: m.UserID},
+		Content: m.Content,
+	}
+}
+
+// scopes are where the channel's messages are filed for search.
+func (a *channel) scopes() []gocql.UUID {
 	members := make([]gocql.UUID, 0, len(a.members))
 	for id := range a.members {
 		members = append(members, id)
 	}
-	return index.Doc{
-		Scopes:  index.Scopes(a.ch, members),
-		Posting: scylla.Posting{MessageID: m.ID, ChannelID: a.id, RootID: m.RootID, UserID: m.UserID},
-		Content: m.Content,
-	}
+	return index.Scopes(a.ch, members)
 }
 
 // file hands a change of a message to the search index.
@@ -1003,25 +1016,65 @@ func (a *channel) deleteReply(ctx context.Context, m *models.Message) error {
 	return nil
 }
 
-// dropThread deletes the replies of a deleted root, their reactions and
-// their files.
+// dropThread unpins the replies of a deleted root, then deletes them,
+// their reactions and their files in the background: a thread can be
+// long. Replies that cannot be listed are kept, or their files would leak.
 func (a *channel) dropThread(ctx context.Context, rootID gocql.UUID) {
-	replies, err := a.Repo.ThreadContents(ctx, a.id, rootID)
-	if err != nil {
-		a.Logger.Warn("failed to list a thread's replies", zap.String("channel", a.id.String()), zap.Error(err))
-	}
-	if err := a.Repo.DeleteThread(ctx, a.id, rootID); err != nil {
-		a.Logger.Warn("failed to delete a thread", zap.String("channel", a.id.String()), zap.Error(err))
+	a.unpinThread(ctx, rootID)
+	scopes := a.scopes()
+	// The deletion outlives the request.
+	bg := context.WithoutCancel(ctx)
+	go func() {
+		ctx, cancel := context.WithTimeout(bg, time.Minute)
+		defer cancel()
+		replies, err := a.Repo.ThreadContents(ctx, a.id, rootID)
+		if err != nil {
+			a.Logger.Warn("failed to list a thread's replies", zap.String("channel", a.id.String()), zap.Error(err))
+			return
+		}
+		if err := a.Repo.DeleteThread(ctx, a.id, rootID); err != nil {
+			a.Logger.Warn("failed to delete a thread", zap.String("channel", a.id.String()), zap.Error(err))
+			return
+		}
+		var atts []gocql.UUID
+		for _, m := range replies {
+			a.file(index.Remove{Doc: index.Doc{
+				Scopes:  scopes,
+				Posting: scylla.Posting{MessageID: m.ID, ChannelID: a.id, RootID: m.RootID, UserID: m.UserID},
+				Content: m.Content,
+			}})
+			a.dropReactions(ctx, m.ID)
+			atts = append(atts, m.Attachments...)
+		}
+		a.dropAttachments(atts)
+	}()
+}
+
+// unpinThread forgets the pins of a deleted thread's replies, read from
+// the pin list, which is short.
+func (a *channel) unpinThread(ctx context.Context, rootID gocql.UUID) {
+	if a.pins == 0 {
 		return
 	}
-	var atts []gocql.UUID
-	for _, m := range replies {
-		a.file(index.Remove{Doc: a.doc(m)})
-		a.unpinGone(ctx, m)
-		a.dropReactions(ctx, m.ID)
-		atts = append(atts, m.Attachments...)
+	pins, err := a.Repo.ListPins(ctx, a.id, maxPins)
+	if err != nil {
+		a.Logger.Warn("failed to list a channel's pins", zap.String("channel", a.id.String()), zap.Error(err))
+		return
 	}
-	a.dropAttachments(atts)
+	n := 0
+	for _, p := range pins {
+		if p.RootID != rootID {
+			continue
+		}
+		if err := a.Repo.Unpin(ctx, a.id, p.MessageID); err != nil {
+			a.Logger.Warn("failed to unpin a deleted message", zap.String("channel", a.id.String()), zap.Error(err))
+		}
+		n++
+	}
+	if n > 0 {
+		a.pins = max(a.pins-n, 0)
+		a.pinsChanged()
+	}
 }
 
 func (a *channel) dropReactions(ctx context.Context, messageID gocql.UUID) {

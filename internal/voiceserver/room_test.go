@@ -22,11 +22,13 @@ import (
 	"github.com/ssenerg/gochat/internal/actors"
 )
 
-// fakeLink records who the rooms say left, and what they say each sends.
+// fakeLink records who the rooms say left, and what they say each sends
+// and how often.
 type fakeLink struct {
-	mu    sync.Mutex
-	left  []peerLeft
-	media map[string]peerMedia
+	mu      sync.Mutex
+	left    []peerLeft
+	media   map[string]peerMedia
+	reports map[string]int
 }
 
 func (l *fakeLink) Receive(c *actor.Context) {
@@ -37,9 +39,10 @@ func (l *fakeLink) Receive(c *actor.Context) {
 		l.left = append(l.left, m)
 	case peerMedia:
 		if l.media == nil {
-			l.media = map[string]peerMedia{}
+			l.media, l.reports = map[string]peerMedia{}, map[string]int{}
 		}
 		l.media[m.session] = m
+		l.reports[m.session]++
 	}
 }
 
@@ -50,6 +53,12 @@ func (l *fakeLink) sends(session string, video, stream bool) bool {
 	defer l.mu.Unlock()
 	m, ok := l.media[session]
 	return ok && m.video == video && m.stream == stream
+}
+
+func (l *fakeLink) reported(session string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.reports[session]
 }
 
 func (l *fakeLink) has(session string) bool {

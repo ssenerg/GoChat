@@ -484,7 +484,9 @@ that carry what people post.
   cannot be made to repeat a flood: each viewer gets one layer of each
   camera. With at most 8 cameras and screens in a room of 25, what one room
   sends stays bounded. Connections that have not identified and
-  signaling messages are bounded. The voice server is ICE lite: it answers
+  signaling messages are bounded, and so are a peer's camera and screen
+  changes, which renegotiate the room: four at once, then two a second,
+  the latest going out last. The voice server is ICE lite: it answers
   browsers and never sends to an address a browser names. Voice is
   encrypted in transit between each browser and the voice server
   (DTLS-SRTP); the voice server itself can hear it, as Discord's can.

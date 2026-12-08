@@ -27,6 +27,7 @@ type memRepo struct {
 	messages map[gocql.UUID]*models.Message
 	users    map[gocql.UUID]*models.User
 	failLoad bool
+	failLog  bool
 }
 
 func (r *memRepo) Get(_ context.Context, id gocql.UUID) (*models.User, error) {
@@ -71,6 +72,9 @@ func (r *memRepo) AccountPts(_ context.Context, userID gocql.UUID) (int64, error
 func (r *memRepo) AppendAccountUpdate(_ context.Context, userID gocql.UUID, e *scylla.LogEntry, _ int64, _ time.Duration) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.failLog {
+		return errors.New("down")
+	}
 	r.logs[userID] = append(r.logs[userID], e)
 	return nil
 }
@@ -225,6 +229,18 @@ func TestDifferencePagesAndReadsMessagesAsTheyAre(t *testing.T) {
 	}
 }
 
+func TestAReadFromFarBackAsksForOnePage(t *testing.T) {
+	var asked int64
+	fetch := func(_, upTo int64, _ int) ([]*scylla.LogEntry, error) {
+		asked = upTo
+		return nil, nil
+	}
+	d, err := Read(context.Background(), 5, 1_000_000, 100, fetch, nil)
+	if err != nil || !d.TooLong || asked != 105 {
+		t.Fatalf("asked up to %d: %+v, %v", asked, d, err)
+	}
+}
+
 func TestUnloadedAccountStillDelivers(t *testing.T) {
 	repo := newMemRepo()
 	repo.failLoad = true
@@ -244,6 +260,24 @@ func TestUnloadedAccountStillDelivers(t *testing.T) {
 	repo.mu.Unlock()
 	if pts, err := actors.Ask[int64](ctx, engine, pid, State{UserID: user}); err != nil || pts != 0 {
 		t.Fatalf("state once loaded: %d, %v", pts, err)
+	}
+}
+
+func TestAnUnloggedUpdateKeepsItsNumberFree(t *testing.T) {
+	repo := newMemRepo()
+	repo.failLog = true
+	engine, pid, seen := start(t, repo)
+	user := ids.New()
+	engine.Send(pid, Push{UserIDs: []gocql.UUID{user}, Event: muted("a")})
+	if got := seen.take(t, 1); got[0].Pts != 0 {
+		t.Fatalf("an unlogged update went out numbered: %v", got[0])
+	}
+	repo.mu.Lock()
+	repo.failLog = false
+	repo.mu.Unlock()
+	engine.Send(pid, Push{UserIDs: []gocql.UUID{user}, Event: muted("b")})
+	if got := seen.take(t, 1); got[0].Pts != 1 {
+		t.Fatalf("the next update is %d, want 1", got[0].Pts)
 	}
 }
 

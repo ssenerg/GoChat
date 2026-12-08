@@ -236,6 +236,30 @@ func TestRoomForwardsCamerasAndScreens(t *testing.T) {
 	}
 }
 
+func TestFlippingTheCameraIsSpaced(t *testing.T) {
+	s := newSFU(t, 2)
+	s.joinCamera("s-alice", "alice")
+	bob, _ := s.joinCamera("s-bob", "bob")
+	s.video("s-alice", sourceCamera, true)
+	eventually(t, "bob sees alice's camera", func() bool { return bob.heard("alice:camera") > 10 })
+	eventually(t, "the chat server hears it is on", func() bool { return s.link.sends("s-alice", true, false) })
+	time.Sleep(flipGap)
+	before := s.link.reported("s-alice")
+	// Off, on, ... and off at last. The burst ends on, so off at last comes
+	// from the change held back.
+	for i := range 41 {
+		s.video("s-alice", sourceCamera, i%2 == 1)
+	}
+	eventually(t, "the held change goes out", func() bool {
+		return s.link.reported("s-alice")-before > flipBurst && s.link.sends("s-alice", false, false)
+	})
+	time.Sleep(2 * flipGap)
+	// The burst, the held change, and one more a slow machine may refill.
+	if n := s.link.reported("s-alice") - before; n > flipBurst+2 {
+		t.Fatalf("41 flips made %d reports", n)
+	}
+}
+
 // gate holds a client's answers while it is closed.
 type gate struct {
 	mu      sync.Mutex
