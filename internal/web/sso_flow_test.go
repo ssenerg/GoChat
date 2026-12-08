@@ -63,6 +63,8 @@ func (f *fakeAuth) FinishSSO(_ context.Context, req *pb.FinishSSORequest) (*pb.F
 		out.Result = &pb.FinishSSOResponse_Session{Session: f.newSession()}
 	case "link":
 		out.Result = &pb.FinishSSOResponse_LinkToken{LinkToken: strings.Repeat("L", 43)}
+	case "mfa":
+		out.Result = &pb.FinishSSOResponse_MfaToken{MfaToken: "mfa-token"}
 	case "app", "app-link", "app-reauth":
 		use := map[string]pb.AppCodeUse{"app": pb.AppCodeUse_APP_CODE_USE_SIGN_IN, "app-link": pb.AppCodeUse_APP_CODE_USE_LINK, "app-reauth": pb.AppCodeUse_APP_CODE_USE_REAUTH}[req.Code]
 		out.Result = &pb.FinishSSOResponse_AppCode{AppCode: "app-code"}
@@ -265,6 +267,17 @@ func TestSSOSignInThroughTheGateway(t *testing.T) {
 	state = b.toProvider("/login/sso/corp")
 	if w := b.do(http.MethodGet, ssoCallback+"?code=nobody&state="+state, nil); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "no account is linked") {
 		t.Fatalf("refused: %d", w.Code)
+	}
+}
+
+func TestSSOTwoFactorCookieOutlivesTheProvidersRedirect(t *testing.T) {
+	b, _ := newFlow(t)
+	state := b.toProvider("/login/sso/corp?next=/t/team")
+	b.expect(b.do(http.MethodGet, ssoCallback+"?code=mfa&state="+state, nil), http.StatusSeeOther, "/login/mfa?next=%2Ft%2Fteam")
+	// The callback comes from the provider's site: a Strict cookie would
+	// not reach /login/mfa.
+	if c := b.cookies["gochat_mfa"]; c == nil || c.Value != "mfa-token" || c.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("mfa cookie: %+v", c)
 	}
 }
 

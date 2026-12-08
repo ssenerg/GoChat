@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -76,10 +77,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** A file being attached to the next message. */
-private class Upload(val key: Int, val name: String) {
+internal class Upload(val key: Int, val name: String) {
     var attachment by mutableStateOf<Attachment?>(null)
     var error by mutableStateOf<String?>(null)
 }
+
+/** What is written in one place, kept while another screen is open over it. */
+internal class Draft {
+    var field by mutableStateOf(TextFieldValue(""))
+    val uploads = mutableStateListOf<Upload>()
+    var nextKey = 0
+
+    /** The message being edited that [field] holds, if any. */
+    var editing: String? = null
+}
+
+/** The draft of the screen shown; without one, the composer keeps its own. */
+internal val LocalDraft = compositionLocalOf<Draft?> { null }
 
 /** The longest voice message, as the server takes by default. */
 private const val MAX_RECORDING_MS = 10 * 60_000L
@@ -107,9 +121,14 @@ fun Composer(
 ) {
     val toasts = LocalToasts.current
     val scope = rememberCoroutineScope()
-    var field by remember { mutableStateOf(TextFieldValue("")) }
+    val draft = LocalDraft.current ?: remember { Draft() }
+    var field by draft::field
     val text = field.text
-    LaunchedEffect(editing) { field = (editing ?: "").let { TextFieldValue(it, TextRange(it.length)) } }
+    LaunchedEffect(editing) {
+        if (draft.editing == editing) return@LaunchedEffect
+        draft.editing = editing
+        field = (editing ?: "").let { TextFieldValue(it, TextRange(it.length)) }
+    }
     var suggestions by remember { mutableStateOf(emptyList<ChannelCommand>()) }
     LaunchedEffect(text, editing) {
         val typed = commandTyped.find(text.lowercase())
@@ -120,14 +139,13 @@ fun Composer(
         delay(150)
         suggestions = commands(typed.groupValues[1])
     }
-    val uploads = remember { mutableStateListOf<Upload>() }
-    var nextKey by remember { mutableStateOf(0) }
+    val uploads = draft.uploads
 
     val pick = rememberFilePicker(
         onPicked = { file ->
-            val u = Upload(nextKey++, file.name)
+            val u = Upload(draft.nextKey++, file.name)
             uploads.add(u)
-            scope.launch {
+            inSession {
                 try {
                     u.attachment = upload(file.name, file.bytes, false, 0)
                 } catch (e: Exception) {

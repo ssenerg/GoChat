@@ -220,7 +220,7 @@ func (h *Handler) ssoCallbackPage(w http.ResponseWriter, r *http.Request) {
 		h.startSession(w, out.Session)
 		http.Redirect(w, r, h.afterSignIn(r, next), http.StatusSeeOther)
 	case *pb.FinishSSOResponse_MfaToken:
-		h.setCookie(w, "mfa", out.MfaToken, mfaCookieTTL, http.SameSiteStrictMode)
+		h.setCookie(w, "mfa", out.MfaToken, mfaCookieTTL, http.SameSiteLaxMode) // set on a redirect from the provider, which Strict would withhold
 		http.Redirect(w, r, "/login/mfa?next="+url.QueryEscape(next), http.StatusSeeOther)
 	case *pb.FinishSSOResponse_LinkToken:
 		h.setCookie(w, "sso_link", out.LinkToken, ssoCookieTTL, http.SameSiteLaxMode)

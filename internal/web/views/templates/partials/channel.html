@@ -78,7 +78,7 @@
 
 {{define "composer"}}
 <div class="composer-wrap">
-  <div class="pending" id="pending-{{.Channel.Id}}"></div>
+  <div class="pending" id="pending-{{.Channel.Id}}" hx-preserve></div>
   <div class="composer-row">
     <form class="upload-form" hx-post="/upload?channel={{.Channel.Id}}&amp;form=composer" hx-encoding="multipart/form-data"
           hx-target="#pending-{{.Channel.Id}}" hx-swap="beforeend" hx-trigger="change">
@@ -90,7 +90,7 @@
     <form id="composer" class="composer" ws-send>
       <input type="hidden" name="op" value="post">
       <input type="hidden" name="channel_id" value="{{.Channel.Id}}">
-      <textarea name="content" rows="1" maxlength="16000" autocomplete="off" aria-label="Message"
+      <textarea id="composer-text-{{.Channel.Id}}" hx-preserve name="content" rows="1" maxlength="16000" autocomplete="off" aria-label="Message"
                 placeholder="Message {{if isConversation .Channel}}{{.Title}}{{else}}#{{.Title}}{{end}}"></textarea>
       <button class="send" type="submit" aria-label="Send">{{icon "send"}}</button>
     </form>

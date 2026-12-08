@@ -641,6 +641,22 @@
     setTimeout(function () { resetComposer(form); }, 0);
   });
 
+  // Messages being edited and the focus, kept across a resync.
+  var kept = null;
+  document.body.addEventListener("htmx:beforeSwap", function (e) {
+    kept = null;
+    if (!e.detail.elt || e.detail.elt.id !== "resync" || !e.detail.shouldSwap) return;
+    kept = { editing: Array.prototype.slice.call(document.querySelectorAll("#main .msg.editing")), focus: document.activeElement };
+  });
+
+  // A live update leaves a message being edited alone: saving or
+  // cancelling shows it as it now is.
+  document.body.addEventListener("htmx:oobBeforeSwap", function (e) {
+    var t = e.detail.target;
+    var m = e.detail.fragment && e.detail.fragment.firstElementChild;
+    if (t instanceof Element && t.classList.contains("editing") && m && m.classList.contains("msg")) e.detail.shouldSwap = false;
+  });
+
   document.body.addEventListener("htmx:afterSwap", function (e) {
     dropDetachedRecording();
     if (e.detail.target && e.detail.target.id === "thread") {
@@ -660,6 +676,18 @@
     }
     if (e.detail.target && e.detail.target.id === "people-results") {
       syncPicks();
+      return;
+    }
+    if (e.detail.target && e.detail.target.id === "main" && kept && e.detail.elt && e.detail.elt.id === "resync") {
+      // A resync reloaded the same channel: what the user was doing stays.
+      kept.editing.forEach(function (m) {
+        var now = document.getElementById(m.id);
+        if (now) now.replaceWith(m);
+      });
+      if (kept.focus && kept.focus.isConnected && document.activeElement !== kept.focus) kept.focus.focus();
+      kept = null;
+      markActive();
+      announce(false);
       return;
     }
     if (e.detail.target && e.detail.target.id === "main") {
