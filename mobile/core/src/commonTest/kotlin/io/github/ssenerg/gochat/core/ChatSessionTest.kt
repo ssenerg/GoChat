@@ -2,6 +2,7 @@ package io.github.ssenerg.gochat.core
 
 import com.squareup.wire.ofEpochSecond
 import gochat.v1.Channel
+import gochat.v1.ChannelJoined
 import gochat.v1.ChannelMuted
 import gochat.v1.ChannelType
 import gochat.v1.Event
@@ -13,15 +14,18 @@ import gochat.v1.Message
 import gochat.v1.MessagePosted
 import gochat.v1.NotifyLevel
 import gochat.v1.Status
+import gochat.v1.TeamMembersChanged
 import gochat.v1.User
 import io.github.ssenerg.gochat.core.api.ApiClient
 import io.github.ssenerg.gochat.core.api.ApiException
 import io.github.ssenerg.gochat.core.api.Caller
 import io.github.ssenerg.gochat.core.api.GoChatApi
 import io.github.ssenerg.gochat.core.model.Format
+import io.github.ssenerg.gochat.core.socket.SocketEvent
 import io.github.ssenerg.gochat.core.state.ChatSession
 import io.github.ssenerg.gochat.core.state.MemoryStore
 import io.github.ssenerg.gochat.core.state.Notice
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -46,6 +50,9 @@ class ChatSessionTest {
 
     private class Opened(val session: ChatSession, val notices: List<Notice>)
 
+    /** When set, the channel list waits for it. */
+    private var listing: CompletableDeferred<Unit>? = null
+
     /** The read marks the session sent, as channel to message. */
     private val marked = mutableListOf<Pair<String, String>>()
 
@@ -53,7 +60,10 @@ class ChatSessionTest {
     private suspend fun TestScope.open(me: User = ann): Opened {
         val calls = Caller { method, payload ->
             when (method.substringAfterLast('/')) {
-                "ListChannels" -> ListChannelsResponse(channels = listOf(town, quiet, direct, loud, hushed)).encode()
+                "ListChannels" -> {
+                    listing?.await()
+                    ListChannelsResponse(channels = listOf(town, quiet, direct, loud, hushed)).encode()
+                }
                 "ListMutedChannels" -> ListMutedChannelsResponse(
                     channel_ids = listOf(quiet.id),
                     levels = mapOf(loud.id to NotifyLevel.NOTIFY_LEVEL_ALL, hushed.id to NotifyLevel.NOTIFY_LEVEL_MENTIONS),
@@ -101,6 +111,20 @@ class ChatSessionTest {
         assertEquals(listOf("Bob in #Town", "Bob"), o.notices.map { it.title })
         assertEquals(1, o.session.mentions(town))
         assertEquals(1, o.session.mentions(direct))
+    }
+
+    @Test
+    fun aSidebarReloadKeepsWhatArrivesDuringIt() = runTest {
+        val o = open()
+        val gate = CompletableDeferred<Unit>()
+        listing = gate
+        o.session.event(Event(team_members_changed = TeamMembersChanged(team_id = "t1", user_id = bob.id)))
+        runCurrent()
+        val joined = Channel(id = "c-new", team_id = "t1", name = "new", type = ChannelType.CHANNEL_TYPE_PUBLIC)
+        o.session.handle(SocketEvent.Updates(listOf(Event(channel_joined = ChannelJoined(channel = joined)))))
+        gate.complete(Unit)
+        runCurrent()
+        assertTrue(o.session.state.value.channel(joined.id) != null, "the list read before the join hid it")
     }
 
     @Test

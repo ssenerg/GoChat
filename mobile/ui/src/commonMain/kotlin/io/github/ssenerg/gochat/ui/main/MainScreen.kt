@@ -21,6 +21,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -41,6 +42,8 @@ import io.github.ssenerg.gochat.ui.LocalPlatform
 import io.github.ssenerg.gochat.ui.PlatformBackHandler
 import io.github.ssenerg.gochat.ui.rememberNotificationAccess
 import io.github.ssenerg.gochat.ui.channel.ChannelScreen
+import io.github.ssenerg.gochat.ui.channel.Draft
+import io.github.ssenerg.gochat.ui.channel.LocalDraft
 import io.github.ssenerg.gochat.ui.lists.PinsScreen
 import io.github.ssenerg.gochat.ui.lists.SavedScreen
 import io.github.ssenerg.gochat.ui.lists.SearchScreen
@@ -223,6 +226,10 @@ fun MainScreen(app: GoChatApp, session: ChatSession) {
 
     PlatformBackHandler(nav.canPop) { nav.pop() }
 
+    // A screen's draft lasts while the screen is open, under others too.
+    val drafts = remember { mutableMapOf<Route, Draft>() }
+    SideEffect { drafts.keys.retainAll(nav.stack.toSet()) }
+
     CompositionLocalProvider(LocalNavigator provides nav, LocalToasts provides toasts) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Wide, the sidebar stays beside the screen. Both layouts show
@@ -238,7 +245,11 @@ fun MainScreen(app: GoChatApp, session: ChatSession) {
                     Box(Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.background)) {
                         // Each screen keeps its own state: a draft never
                         // moves to another conversation.
-                        if (top == Route.Home) EmptyState("Pick a channel or a conversation.") else key(top) { Screen(top, session, app) }
+                        if (top == Route.Home) {
+                            EmptyState("Pick a channel or a conversation.")
+                        } else {
+                            key(top) { CompositionLocalProvider(LocalDraft provides drafts.getOrPut(top) { Draft() }) { Screen(top, session, app) } }
+                        }
                     }
                 }
             }

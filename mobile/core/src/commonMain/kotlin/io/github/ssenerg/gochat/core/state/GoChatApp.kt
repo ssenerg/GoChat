@@ -423,12 +423,15 @@ class GoChatApp(
         val s = session ?: return
         // Signing out ends the socket too: that is no surprise.
         s.signingOut = true
-        // Signing out forgets the device too; this says so first, should
-        // signing out fail.
-        if (push != null) runCatching { s.api.unregisterDevice() }
-        val token = s.api.client.token
-        if (!SignOuts.settled { s.api.logout() } && token != null) signOuts.add(s.api.client.baseUrl, token)
-        close(null)
+        // The screen that asked may close first: signing out goes on.
+        scope.launch {
+            // Signing out forgets the device too; this says so first, should
+            // signing out fail.
+            if (push != null) runCatching { s.api.unregisterDevice() }
+            val token = s.api.client.token
+            if (!SignOuts.settled { s.api.logout() } && token != null) signOuts.add(s.api.client.baseUrl, token)
+            close(null)
+        }.join()
     }
 
     private fun api(server: String, token: String? = null) = GoChatApi(ApiClient(server, token, engine, app))

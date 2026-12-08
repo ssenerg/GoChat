@@ -62,6 +62,8 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -163,6 +165,8 @@ class ChatSession internal constructor(
 
     /** Set while the person signs out, when the socket's end is expected. */
     internal var signingOut = false
+
+    private val sidebarLoads = Mutex()
 
     /** The voice channel the person talks in, if any. */
     val voice = VoiceCall(api, rtc, store, me.id, scope)
@@ -408,31 +412,33 @@ class ChatSession internal constructor(
         if (teamId == _state.value.teamId) return
         store.put(KEY_TEAM, teamId)
         _state.update { it.copy(teamId = teamId, channels = emptyList(), voice = emptyMap(), loading = true) }
-        scope.launch {
-            updates.hold()
-            try {
-                loadSidebar()
-            } finally {
-                updates.release()
-            }
-        }
+        scope.launch { loadSidebar() }
     }
 
-    /** Loads the team's channels, notify levels, voice states and the peers' presence again. */
+    /**
+     * Loads the team's channels, notify levels, voice states and the peers'
+     * presence again. Updates wait meanwhile, and loads take turns, so
+     * none lands under an older list.
+     */
     suspend fun loadSidebar() {
         val teamId = _state.value.teamId ?: return
+        updates.hold()
         try {
-            val channels = api.listChannels(teamId)
-            val levels = api.notifyLevels()
-            if (teamId != _state.value.teamId) return
-            _state.update { it.copy(channels = channels, levels = levels, loading = false, error = null) }
-            // Each channel's updates count from the list's numbers; another
-            // team's channels are no longer followed.
-            updates.keepOnly(channels.map { it.id }.toSet() + shownChannels())
-            channels.forEach { updates.learn(it.id, it.pts) }
-            loadAround(teamId, channels)
+            sidebarLoads.withLock {
+                val channels = api.listChannels(teamId)
+                val levels = api.notifyLevels()
+                if (teamId != _state.value.teamId) return
+                _state.update { it.copy(channels = channels, levels = levels, loading = false, error = null) }
+                // Each channel's updates count from the list's numbers; another
+                // team's channels are no longer followed.
+                updates.keepOnly(channels.map { it.id }.toSet() + shownChannels())
+                channels.forEach { updates.learn(it.id, it.pts) }
+                loadAround(teamId, channels)
+            }
         } catch (e: Exception) {
             fail(e)
+        } finally {
+            updates.release()
         }
     }
 
@@ -876,7 +882,7 @@ class ChatSession internal constructor(
 
     // Updates.
 
-    private fun handle(e: SocketEvent) {
+    internal fun handle(e: SocketEvent) {
         when (e) {
             is SocketEvent.Welcome -> {
                 val w = e.welcome
