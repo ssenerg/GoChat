@@ -81,7 +81,9 @@ func Read(ctx context.Context, from, upTo int64, limit int, fetch func(after, up
 	case from > upTo || from < 0:
 		return &Difference{Pts: upTo, TooLong: true}, nil
 	}
-	entries, err := fetch(from, upTo, limit)
+	// Numbers run without gaps, so a page needs no more than limit of them:
+	// a read from far back stops at the first buckets, not every expired one.
+	entries, err := fetch(from, min(upTo, from+int64(limit)), limit)
 	if err != nil {
 		return nil, err
 	}

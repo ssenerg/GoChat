@@ -90,6 +90,8 @@ type (
 	// the track comes on another SSRC.
 	moved  struct{ session string }
 	resync struct{}
+	// flipDue says a peer's held camera and screen changes may go out.
+	flipDue struct{ session string }
 )
 
 // peerGone tells the rooms actor a peer left a room.
@@ -100,6 +102,11 @@ type peer struct {
 	pc              *webrtc.PeerConnection
 	out             *sender
 	speak           *rate.Limiter
+	// flips spaces the peer's camera and screen changes, each of which
+	// renegotiates the room and tells the team; flipping says a change
+	// waits for its turn.
+	flips    *rate.Limiter
+	flipping bool
 	// video says the peer sends and shows video: it alone has slots, the
 	// transceivers its camera and screen come in on, by source, and
 	// receives the others'. feeds are its camera and screen as the others
@@ -193,6 +200,13 @@ const (
 	askGap      = time.Second
 )
 
+// flipGap is the least time between a peer's camera and screen changes
+// past the first flipBurst.
+const (
+	flipGap   = 500 * time.Millisecond
+	flipBurst = 4
+)
+
 // roomTrack is a peer's voice, camera or screen as the others receive it:
 // a voice as one track for all, a camera or screen as a feed, of which
 // each gets a view.
@@ -258,7 +272,14 @@ func (r *room) Receive(c *actor.Context) {
 	case video:
 		if p := r.peers[msg.session]; p != nil && p.slots[msg.source] != nil && p.sending[msg.source] != msg.on {
 			p.sending[msg.source] = msg.on
-			r.publish(c, p, msg.source)
+			r.flip(c, p, msg.source)
+		}
+	case flipDue:
+		if p := r.peers[msg.session]; p != nil {
+			p.flipping = false
+			for source := range p.slots {
+				r.publish(c, p, source)
+			}
 		}
 	case keyframe:
 		if p := r.peers[msg.session]; p != nil {
@@ -328,6 +349,7 @@ func (r *room) add(c *actor.Context, msg addPeer) error {
 	}
 	p := &peer{
 		session: msg.session, userID: msg.userID, pc: pc, out: msg.out, speak: rate.NewLimiter(10, 20), needOffer: true,
+		flips: rate.NewLimiter(rate.Every(flipGap), flipBurst),
 		video: msg.video, sending: make(map[string]bool), incoming: make(map[string]map[int]*incoming),
 		simulcast: msg.video && msg.simulcast, layers: msg.layers, views: make(map[string]*view),
 	}
@@ -478,6 +500,21 @@ func (r *room) publish(c *actor.Context, p *peer, source string) {
 		r.report(c, p)
 		r.signal(c)
 	}
+}
+
+// flip publishes a change of a peer's camera or screen, or, past its
+// limit, holds it: the peer's latest state goes out once flipGap is over.
+func (r *room) flip(c *actor.Context, p *peer, source string) {
+	if p.flipping {
+		return
+	}
+	if p.flips.Allow() {
+		r.publish(c, p, source)
+		return
+	}
+	p.flipping = true
+	self, engine, session := c.PID(), c.Engine(), p.session
+	time.AfterFunc(flipGap, func() { engine.Send(self, flipDue{session: session}) })
 }
 
 // unlayer takes a layer of a peer's camera or screen out, and the source
