@@ -79,12 +79,12 @@ func (h *Handler) settingsPage(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	sso, err := h.loadSSO(r, me.HasPassword)
+	_, reauthed := h.reauth(r)
+	sso, err := h.loadSSO(r, me.HasPassword, reauthed)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	_, reauthed := h.reauth(r)
 	h.page(w, r, http.StatusOK, "settings", settingsData{
 		Page:        Page{Title: "Settings", CSRF: h.csrfToken(w, r), User: me.User},
 		Email:       me.Email,
@@ -286,16 +286,22 @@ type deleteData struct {
 // deletion is how the account deletes itself: with its password, or
 // having signed in again at one of the linked providers, reauthed naming it.
 func deletion(me *pb.MeResponse, linked []*pb.SSOIdentity, reauthed string) deleteData {
-	d := deleteData{HasPassword: me.HasPassword, TOTP: me.GetUser().GetTotpEnabled()}
+	d := deleteData{HasPassword: me.HasPassword, TOTP: me.GetUser().GetTotpEnabled(), Providers: linkedProviders(linked)}
 	if !d.HasPassword {
 		d.Reauthed = reauthed
 	}
+	return d
+}
+
+// linkedProviders are the providers of linked, once each.
+func linkedProviders(linked []*pb.SSOIdentity) []*pb.SSOProvider {
+	var out []*pb.SSOProvider
 	for _, id := range linked {
-		if !slices.ContainsFunc(d.Providers, func(p *pb.SSOProvider) bool { return p.Id == id.ProviderId }) {
-			d.Providers = append(d.Providers, &pb.SSOProvider{Id: id.ProviderId, Name: id.ProviderName})
+		if !slices.ContainsFunc(out, func(p *pb.SSOProvider) bool { return p.Id == id.ProviderId }) {
+			out = append(out, &pb.SSOProvider{Id: id.ProviderId, Name: id.ProviderName})
 		}
 	}
-	return d
+	return out
 }
 
 // reauth reads the proof of a sign-in again and its provider's name.
@@ -365,7 +371,8 @@ func (h *Handler) deleteAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 // deleteAccountSSO sends the browser to sign in again at a provider, the
-// proof an account without a password deletes itself with.
+// proof an account without a password deletes itself, or with for=sso
+// links another account, with.
 func (h *Handler) deleteAccountSSO(w http.ResponseWriter, r *http.Request) {
 	if h.signedIn(w, r) == nil {
 		return
@@ -378,10 +385,19 @@ func (h *Handler) deleteAccountSSO(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := h.ctx(r)
 	defer cancel()
 	res, err := h.client.Auth.BeginSSO(ctx, &pb.BeginSSORequest{ProviderId: id, RedirectUri: h.cfg.PublicURL + ssoCallback, Reauth: true})
+	link := r.PostFormValue("for") == "sso"
 	if err != nil {
-		h.deleteFragment(w, r, err)
+		if link {
+			h.ssoFragment(w, r, err, "")
+		} else {
+			h.deleteFragment(w, r, err)
+		}
 		return
 	}
-	h.setSSOFlow(w, ssoFlow{State: res.State, Next: "/settings#delete-account"})
+	next := "/settings#delete-account"
+	if link {
+		next = "/settings#sso"
+	}
+	h.setSSOFlow(w, ssoFlow{State: res.State, Next: next})
 	h.reload(w, r, res.Url)
 }

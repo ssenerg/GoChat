@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import gochat.v1.SSOIdentity
@@ -47,6 +51,7 @@ import io.github.ssenerg.gochat.core.model.seen
 import io.github.ssenerg.gochat.core.model.signedIn
 import io.github.ssenerg.gochat.core.state.ChatSession
 import io.github.ssenerg.gochat.core.state.GoChatApp
+import io.github.ssenerg.gochat.core.state.Reauth
 import io.github.ssenerg.gochat.core.state.SignIns
 import io.github.ssenerg.gochat.core.state.SsoLink
 import io.github.ssenerg.gochat.ui.BackButton
@@ -176,11 +181,32 @@ fun SignInsScreen(session: ChatSession, app: GoChatApp) {
     val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
     val link by app.link.collectAsState()
+    val reauth by app.reauth.collectAsState()
+    val proof = reauth as? Reauth.Proof
     var signIns by remember { mutableStateOf<SignIns?>(null) }
     var providers by remember { mutableStateOf(emptyList<SSOProvider>()) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
     var unlink by remember { mutableStateOf<SSOIdentity?>(null) }
+    // Linking asks for the password, or without one, a sign-in again.
+    var linkWith by remember { mutableStateOf<SSOProvider?>(null) }
+    fun startLink(p: SSOProvider, password: String = "") {
+        // The server spends a sign-in again either way.
+        val spent = proof?.also { app.reauthUsed() }
+        scope.launch {
+            try {
+                platform.signInInBrowser(app.linkUrl(p.id, password, spent)) { app.ssoReturned(it) }
+            } catch (e: Exception) {
+                toasts.show(e.userMessage())
+            }
+        }
+    }
+    LaunchedEffect(reauth) {
+        (reauth as? Reauth.Failed)?.let {
+            toasts.show(it.reason)
+            app.reauthUsed()
+        }
+    }
     LaunchedEffect(reload) {
         try {
             signIns = session.signIns()
@@ -230,19 +256,24 @@ fun SignInsScreen(session: ChatSession, app: GoChatApp) {
                 if (!unlinkable && shown.linked.isNotEmpty()) {
                     item { Intro("This is the only way you sign in, so it stays linked. Link another account to unlink this one.") }
                 }
-                if (providers.isNotEmpty()) {
+                if (providers.isNotEmpty() && !shown.hasPassword && proof == null) {
+                    item { Intro("Sign in again to link another account.") }
+                    item {
+                        FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            shown.linked.distinctBy { it.provider_id }.forEach { id ->
+                                OutlinedButton(onClick = {
+                                    platform.signInInBrowser(app.reauthUrl(id.provider_id)) { app.ssoReturned(it) }
+                                }) { Text("Continue with ${id.provider_name.ifEmpty { id.provider_id }}") }
+                            }
+                        }
+                    }
+                } else if (providers.isNotEmpty()) {
+                    if (proof != null) item { Intro("You signed in again.") }
                     item {
                         FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             providers.forEach { p ->
                                 OutlinedButton(onClick = {
-                                    scope.launch {
-                                        try {
-                                            val url = app.linkUrl(p.id)
-                                            platform.signInInBrowser(url) { app.ssoReturned(it) }
-                                        } catch (e: Exception) {
-                                            toasts.show(e.userMessage())
-                                        }
-                                    }
+                                    if (shown.hasPassword) linkWith = p else startLink(p)
                                 }) { Text("Link ${p.name}") }
                             }
                         }
@@ -250,6 +281,30 @@ fun SignInsScreen(session: ChatSession, app: GoChatApp) {
                 }
             }
         }
+    }
+    linkWith?.let { p ->
+        var password by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { linkWith = null },
+            title = { Text("Link ${p.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Linking adds a way to sign in, so it asks for your password.")
+                    OutlinedTextField(
+                        password, { password = it }, label = { Text("Password") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    linkWith = null
+                    startLink(p, password)
+                }, enabled = password.isNotEmpty()) { Text("Continue") }
+            },
+            dismissButton = { TextButton(onClick = { linkWith = null }) { Text("Cancel") } },
+        )
     }
     unlink?.let { id ->
         Confirm("Unlink this ${id.provider_name} account?", "Unlink", onDismiss = { unlink = null }, onConfirm = {

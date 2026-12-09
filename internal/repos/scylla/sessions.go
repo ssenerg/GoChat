@@ -63,8 +63,13 @@ func (r *Repository) ListUserSessions(ctx context.Context, userID gocql.UUID) ([
 }
 
 // DeleteUserSessions revokes every session of userID but keep, returning
-// the revoked hashes.
+// the revoked hashes. The cutoff, written first, ends those the deletes
+// miss, or made while they run.
 func (r *Repository) DeleteUserSessions(ctx context.Context, userID gocql.UUID, keep []byte) ([][]byte, error) {
+	// Conditional, so an unknown id leaves no row behind.
+	if _, err := r.query(ctx, "UPDATE users SET sessions_after = ?, session_kept = ? WHERE id = ? IF EXISTS", time.Now().UTC(), keep, userID).ExecCASRelease(); err != nil {
+		return nil, wrap(err)
+	}
 	sessions, err := r.ListUserSessions(ctx, userID)
 	if err != nil {
 		return nil, err

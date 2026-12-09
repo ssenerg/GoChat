@@ -455,6 +455,23 @@ func TestSSONeverLinksOnEmailAlone(t *testing.T) {
 	}
 }
 
+func TestSSOLinkTokenIsForItsEmailsAccount(t *testing.T) {
+	f, idp := newSSOFixture(t, nil)
+	f.user("bob", models.SystemRoleUser)
+	carol := f.user("carol", models.SystemRoleUser)
+	res, err := f.sso(idp, person{claims: map[string]any{"email": "bob@example.test"}}, BeginSSO{}, FinishSSO{})
+	if err != nil || res.LinkToken == "" {
+		t.Fatalf("email link: %v %+v", err, res)
+	}
+	cp, _ := f.login(carol, "10.0.0.3")
+	if _, err := ask[*SSOLinkInfo](f, LinkSSO{P: cp, Token: res.LinkToken}); !ierrors.Is(err, ierrors.CodePermissionDenied) {
+		t.Fatalf("another account's session took bob's link: %v", err)
+	}
+	if _, err := f.repo.GetSSOIdentity(context.Background(), idp.URL, "subject-1"); err == nil {
+		t.Fatal("the identity was linked to carol")
+	}
+}
+
 func TestSSOLinksForTheSignedIn(t *testing.T) {
 	f, idp := newSSOFixture(t, nil)
 	carol := f.user("carol", models.SystemRoleUser)
@@ -463,20 +480,25 @@ func TestSSOLinksForTheSignedIn(t *testing.T) {
 	dp, _ := f.login(dave, "10.0.0.4")
 	who := person{claims: map[string]any{"sub": "carol-at-idp", "email": "carol@corp.test"}}
 
-	if _, err := f.sso(idp, who, BeginSSO{P: cp}, FinishSSO{P: dp}); !ierrors.Is(err, ierrors.CodePermissionDenied) {
+	// A session alone does not link: whoever holds one would add a way in.
+	if _, err := ask[*SSOStart](f, BeginSSO{Provider: "idp", RedirectURI: testRedirect, P: cp, Password: "wrong"}); !ierrors.Is(err, ierrors.CodePermissionDenied) {
+		t.Fatalf("a link began without the password: %v", err)
+	}
+	withPassword := BeginSSO{P: cp, Password: "carol-password"}
+	if _, err := f.sso(idp, who, withPassword, FinishSSO{P: dp}); !ierrors.Is(err, ierrors.CodePermissionDenied) {
 		t.Fatalf("a link carol started finished for dave: %v", err)
 	}
-	if _, err := f.sso(idp, who, BeginSSO{P: cp}, FinishSSO{}); !ierrors.Is(err, ierrors.CodePermissionDenied) {
+	if _, err := f.sso(idp, who, withPassword, FinishSSO{}); !ierrors.Is(err, ierrors.CodePermissionDenied) {
 		t.Fatalf("a link finished signed out: %v", err)
 	}
-	res, err := f.sso(idp, who, BeginSSO{P: cp}, FinishSSO{P: cp})
+	res, err := f.sso(idp, who, withPassword, FinishSSO{P: cp})
 	if err != nil || !res.Linked || res.Login != nil {
 		t.Fatalf("link: %v %+v", err, res)
 	}
 	if p := f.signedIn(f.sso(idp, who, BeginSSO{}, FinishSSO{})); p.UserID != carol.ID {
 		t.Fatal("the link signed in someone else")
 	}
-	if _, err := f.sso(idp, who, BeginSSO{P: dp}, FinishSSO{P: dp}); !ierrors.Is(err, ierrors.CodeFailedPrecondition) {
+	if _, err := f.sso(idp, who, BeginSSO{P: dp, Password: "dave-password"}, FinishSSO{P: dp}); !ierrors.Is(err, ierrors.CodeFailedPrecondition) {
 		t.Fatalf("dave took carol's identity: %v", err)
 	}
 	// An app links only through BeginSSOLink.
@@ -494,9 +516,10 @@ func TestSSOLinksForAnApp(t *testing.T) {
 	verifier := secure.Token() + secure.Token()
 	challenge := s256(verifier)
 	who := person{claims: map[string]any{"sub": "carol-at-idp", "email": "carol@corp.test"}}
+	passwords := map[gocql.UUID]string{carol.ID: "carol-password", dave.ID: "dave-password"}
 	start := func(p *models.Principal) string {
 		t.Helper()
-		ticket, err := ask[string](f, BeginSSOLink{P: p, Provider: "idp", AppChallenge: challenge})
+		ticket, err := ask[string](f, BeginSSOLink{P: p, Provider: "idp", AppChallenge: challenge, Password: passwords[p.UserID]})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -522,6 +545,9 @@ func TestSSOLinksForAnApp(t *testing.T) {
 	}
 	if _, err := ask[string](f, BeginSSOLink{P: cp, Provider: "nope", AppChallenge: challenge}); !ierrors.Is(err, ierrors.CodeNotFound) {
 		t.Fatalf("a link began at no provider: %v", err)
+	}
+	if _, err := ask[string](f, BeginSSOLink{P: cp, Provider: "idp", AppChallenge: challenge}); !ierrors.Is(err, ierrors.CodePermissionDenied) {
+		t.Fatalf("an app's link began without the password: %v", err)
 	}
 	// The ticket goes with the app's challenge, once, and not for long.
 	ticket := start(cp)
@@ -602,7 +628,15 @@ func TestSSOUnlinkKeepsTheLastWayIn(t *testing.T) {
 	f, idp := newSSOFixture(t, nil)
 	ann := f.signedIn(f.sso(idp, person{}, BeginSSO{}, FinishSSO{}))
 	verifier := secure.Token() + secure.Token()
-	ticket, err := ask[string](f, BeginSSOLink{P: ann, Provider: "idp", AppChallenge: s256(verifier)})
+	// Without a password, the account signs in again to link another.
+	if _, err := ask[string](f, BeginSSOLink{P: ann, Provider: "idp", AppChallenge: s256(verifier)}); !ierrors.Is(err, ierrors.CodeFailedPrecondition) {
+		t.Fatalf("a link began without signing in again: %v", err)
+	}
+	again, err := f.sso(idp, person{}, BeginSSO{P: ann, Reauth: true}, FinishSSO{P: ann})
+	if err != nil || again.ReauthToken == "" {
+		t.Fatalf("sign in again: %v %+v", err, again)
+	}
+	ticket, err := ask[string](f, BeginSSOLink{P: ann, Provider: "idp", AppChallenge: s256(verifier), SSOToken: again.ReauthToken})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -696,7 +730,7 @@ func TestSSOKeepsTheSecondFactorAndDeactivation(t *testing.T) {
 	eve := f.user("eve", models.SystemRoleUser)
 	ep, _ := f.login(eve, "10.0.0.5")
 	who := person{claims: map[string]any{"sub": "eve", "email": "eve@corp.test"}}
-	if res, err := f.sso(idp, who, BeginSSO{P: ep}, FinishSSO{P: ep}); err != nil || !res.Linked {
+	if res, err := f.sso(idp, who, BeginSSO{P: ep, Password: "eve-password"}, FinishSSO{P: ep}); err != nil || !res.Linked {
 		t.Fatalf("link: %v", err)
 	}
 	f.repo.mu.Lock()
@@ -757,7 +791,7 @@ func TestSSOUnlinkAndAdminListing(t *testing.T) {
 	}
 	bob := f.user("bob", models.SystemRoleUser)
 	bp, _ := f.login(bob, "10.0.0.2")
-	if _, err := f.sso(idp, person{claims: map[string]any{"sub": "bob"}}, BeginSSO{P: bp}, FinishSSO{P: bp}); err != nil {
+	if _, err := f.sso(idp, person{claims: map[string]any{"sub": "bob"}}, BeginSSO{P: bp, Password: "bob-password"}, FinishSSO{P: bp}); err != nil {
 		t.Fatal(err)
 	}
 

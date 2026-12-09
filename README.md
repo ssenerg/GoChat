@@ -186,8 +186,9 @@ With single sign-on they list the providers with `ListSSOProviders`, open
 once the person confirms on the server's page, comes back to
 `io.github.ssenerg.gochat:/sso?code=` (or straight to `?error=`), and
 trade the code and their PKCE verifier for a session with `RedeemSSO`.
-Signed in, they link another provider account the same way: `BeginSSOLink`
-gives a ticket for `&link=`, and `LinkSSO` takes the code with the
+Signed in, they link another provider account the same way: `BeginSSOLink`,
+given the password or a sign-in again's code as `DeleteAccount` takes
+them, gives a ticket for `&link=`, and `LinkSSO` takes the code with the
 verifier. They list and revoke their sessions, and read their storage use
 with `FileService/GetStorageUsage`.
 Their sessions show in the web's session list by the device the app names
@@ -350,8 +351,10 @@ that carry what people post.
 - Passwords: argon2id with configurable cost; constant-time paths for unknown
   users; per-account and per-IP sign-in limits.
 - Sessions: 256-bit random tokens, only their SHA-256 is stored; revocation
-  (logout, password change, TOTP change) closes live sockets at once. Account
-  settings list each session's device, addresses and when it was last seen,
+  (logout, password change, TOTP change) closes live sockets at once. Signing
+  out every other session, as a password change does, records a cutoff
+  first: a session made before it, and a two-factor sign-in begun before it,
+  no longer works, even one the deletes missed. Account settings list each session's device, addresses and when it was last seen,
   and sign any of them out.
 - Administration: system admins find people by username or email at
   `/admin/users`, deactivate them, which signs them out everywhere and closes
@@ -411,6 +414,10 @@ that carry what people post.
     its email. A new one whose email already has an account does not sign
     in to it: its owner signs in with their password (and second factor),
     then confirms the link, or links it from Settings while signed in.
+  - Linking from a session asks for the same proof as deleting the
+    account: its password, or for one without, a sign-in again at a
+    provider already linked. A stolen session alone cannot add a way in
+    that outlives it.
   - A first sign-in creates an account only as `SignUp` would: with an
     invite, or while `open_signup` is on, never the first account, and
     only with a verified email. `allowed_domains` admits only verified

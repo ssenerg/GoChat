@@ -246,7 +246,7 @@ func (h *Handler) Routes() http.Handler {
 	mux.Handle("POST /settings/totp/disable", h.csrf(http.HandlerFunc(h.disableTOTP)))
 	mux.Handle("POST /settings/sessions/{id}/revoke", h.csrf(http.HandlerFunc(h.revokeSession)))
 	mux.Handle("POST /settings/sessions/revoke", h.csrf(http.HandlerFunc(h.revokeOtherSessions)))
-	mux.Handle("POST /settings/sso/{provider}/link", h.csrf(http.HandlerFunc(h.ssoLink)))
+	mux.Handle("POST /settings/sso/link", h.csrf(http.HandlerFunc(h.ssoLink)))
 	mux.Handle("POST /settings/sso/unlink", h.csrf(http.HandlerFunc(h.ssoUnlink)))
 	mux.Handle("POST /settings/delete", h.limited(h.csrf(http.HandlerFunc(h.deleteAccount))))
 	mux.Handle("POST /settings/delete/sso/{provider}", h.csrf(http.HandlerFunc(h.deleteAccountSSO)))

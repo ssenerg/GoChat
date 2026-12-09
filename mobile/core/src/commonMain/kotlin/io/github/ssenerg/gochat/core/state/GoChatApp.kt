@@ -56,7 +56,7 @@ sealed interface AppState {
     data class SignedIn(val session: ChatSession) : AppState
 }
 
-/** What signing in again in the browser came back with, for deleting an account without a password. */
+/** What signing in again in the browser came back with, for an account without a password to delete itself or link another. */
 sealed interface Reauth {
     /** The code [ChatSession.deleteAccount] takes, with the verifier the sign-in began with. */
     data class Proof(val code: String, val verifier: String) : Reauth
@@ -337,14 +337,15 @@ class GoChatApp(
 
     /**
      * The page that links an account at [provider] to the signed-in
-     * person's, in the system browser. It comes back to [SSO_REDIRECT], for
-     * [ssoReturned], which links it from this session and says so in
-     * [link]. Throws when the server does not begin it.
+     * person's, in the system browser, given its [password] or, for an
+     * account without, a sign-in again's [proof]. It comes back to
+     * [SSO_REDIRECT], for [ssoReturned], which links it from this session
+     * and says so in [link]. Throws when the server does not begin it.
      */
-    suspend fun linkUrl(provider: String): String {
+    suspend fun linkUrl(provider: String, password: String = "", proof: Reauth.Proof? = null): String {
         val s = session ?: throw ApiException(ApiException.UNAUTHENTICATED, "Sign in again.")
         val pkce = Pkce.create()
-        val url = s.linkPage(provider, pkce)
+        val url = s.linkPage(provider, pkce, password, proof)
         store.put(KEY_REAUTH, null)
         store.put(KEY_LINK, pkce.verifier)
         _link.value = null

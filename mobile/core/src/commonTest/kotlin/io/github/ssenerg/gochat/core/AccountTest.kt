@@ -36,6 +36,7 @@ import io.github.ssenerg.gochat.core.model.signedIn
 import io.github.ssenerg.gochat.core.state.ChatSession
 import io.github.ssenerg.gochat.core.state.GoChatApp
 import io.github.ssenerg.gochat.core.state.MemoryStore
+import io.github.ssenerg.gochat.core.state.Reauth
 import io.github.ssenerg.gochat.core.state.SignIns
 import io.github.ssenerg.gochat.core.state.SsoLink
 import io.ktor.http.Url
@@ -200,15 +201,19 @@ class AccountTest {
         val session = session(r) { signedOut = it }
         val pkce = Pkce.create()
         r.answers["BeginSSOLink"] = BeginSSOLinkResponse(ticket = "ticket+1")
-        val url = Url(session.linkPage("corp", pkce))
+        val url = Url(session.linkPage("corp", pkce, "pw", null))
         assertEquals("https://chat.test/login/sso/corp", url.toString().substringBefore('?'))
         assertEquals(pkce.challenge, url.parameters["app"])
         assertEquals("ticket+1", url.parameters["link"])
         val began = r.sent("gochat.v1.AuthService/BeginSSOLink", BeginSSOLinkRequest.ADAPTER)
-        assertEquals(listOf("corp", pkce.challenge), listOf(began.provider_id, began.app_challenge))
+        assertEquals(listOf("corp", pkce.challenge, "pw"), listOf(began.provider_id, began.app_challenge, began.password))
+        // Without a password, a sign-in again's code proves the account.
+        session.linkPage("corp", pkce, "", Reauth.Proof("again-1", "verifier-1"))
+        val again = r.sent("gochat.v1.AuthService/BeginSSOLink", BeginSSOLinkRequest.ADAPTER)
+        assertEquals(listOf("", "again-1", "verifier-1"), listOf(again.password, again.sso_token, again.sso_verifier))
 
         r.refused["BeginSSOLink"] = ApiException(ApiException.UNIMPLEMENTED, "no such call")
-        assertEquals("This server links accounts in Settings on the web.", assertFailsWith<ApiException> { session.linkPage("corp", pkce) }.message)
+        assertEquals("This server links accounts in Settings on the web.", assertFailsWith<ApiException> { session.linkPage("corp", pkce, "pw", null) }.message)
 
         r.answers["LinkSSO"] = LinkSSOResponse(provider_name = "Corp ID", email = "ann@corp.test")
         assertEquals(SsoLink.Linked("Corp ID", "ann@corp.test"), session.linkSso("code-1", pkce.verifier))

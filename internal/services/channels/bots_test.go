@@ -196,6 +196,26 @@ func TestBotInPrivacyModeReadsWhatItWasSent(t *testing.T) {
 	}
 }
 
+func TestBotInPrivacyModeRepliesOnlyToWhatItWasSent(t *testing.T) {
+	person, bot := ids.New(), ids.New()
+	a, _ := blockChannel(t, models.ChannelPublic, nil, person, bot)
+	a.bots = map[gocql.UUID]*botMember{bot: {username: "helper_bot"}}
+	a.snapshot()
+	post := func(p *models.Principal, text, root string) (*pb.Message, error) {
+		return a.post(Post{Target: Target{P: p, ChannelID: a.id}, Content: text, RootID: root})
+	}
+	asBot := &models.Principal{UserID: bot, Role: models.SystemRoleUser, Bot: true}
+	asPerson := &models.Principal{UserID: person, Role: models.SystemRoleUser}
+	root, err := post(asPerson, "a secret", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Its reply would join the thread, and be sent the root.
+	if _, err := post(asBot, "re", root.Id); !ierrors.Is(err, ierrors.CodeNotFound) {
+		t.Fatalf("a bot replied to what it was not sent: %v", err)
+	}
+}
+
 func TestOnlyBotsPutButtons(t *testing.T) {
 	ok := &pb.Markup{Rows: []*pb.ButtonRow{{Buttons: []*pb.Button{
 		{Text: "Yes", Action: &pb.Button_CallbackData{CallbackData: "yes"}},

@@ -65,8 +65,15 @@ func (f *exitAuth) BeginSSO(_ context.Context, req *pb.BeginSSORequest) (*pb.Beg
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.begun = append(f.begun, req)
+	if f.refuse != "" {
+		return nil, rpcErr(ierrors.CodePermissionDenied, f.refuse)
+	}
 	state := secure.Token()
 	return &pb.BeginSSOResponse{Url: "https://id.corp.test/auth?state=" + state, State: state}, nil
+}
+
+func (f *exitAuth) ListSSOProviders(context.Context, *pb.ListSSOProvidersRequest) (*pb.ListSSOProvidersResponse, error) {
+	return &pb.ListSSOProvidersResponse{Providers: []*pb.SSOProvider{{Id: "corp", Name: "Corp ID"}}}, nil
 }
 
 var reauthToken = strings.Repeat("R", 43)
@@ -228,5 +235,42 @@ func TestAnAppSignsInAgainToDelete(t *testing.T) {
 	b.toProvider("/login/sso/corp?app=" + challenge)
 	if auth.begun[1].Reauth {
 		t.Fatal("a sign-in asked to sign in again")
+	}
+}
+
+func TestLinkingAsksForProof(t *testing.T) {
+	b, auth, _ := newExits(t)
+	auth.refuse = "password is incorrect"
+	body := b.do(http.MethodPost, "/settings/sso/link", url.Values{"provider": {"corp"}}).Body.String()
+	if !strings.Contains(body, "password is incorrect") || !strings.Contains(body, `name="password"`) || !strings.Contains(body, `name="provider" value="corp"`) {
+		t.Fatalf("a refused link: %s", body)
+	}
+	auth.refuse = ""
+	w := b.do(http.MethodPost, "/settings/sso/link", url.Values{"provider": {"corp"}, "password": {"pw"}})
+	if loc, _ := url.Parse(w.Header().Get("HX-Redirect")); loc == nil || loc.Host != "id.corp.test" || auth.begun[1].Password != "pw" || auth.begun[1].Reauth {
+		t.Fatalf("linking with a password: %q %+v", w.Header().Get("HX-Redirect"), auth.begun)
+	}
+
+	// Without a password, it signs in again first.
+	auth.hasPassword = false
+	w = b.do(http.MethodPost, "/settings/delete/sso/corp", url.Values{"for": {"sso"}})
+	loc, err := url.Parse(w.Header().Get("HX-Redirect"))
+	if err != nil || loc.Host != "id.corp.test" || !auth.begun[2].Reauth {
+		t.Fatalf("signing in again: %q %+v", w.Header().Get("HX-Redirect"), auth.begun)
+	}
+	b.hx = false
+	b.expect(b.do(http.MethodGet, ssoCallback+"?code=again&state="+loc.Query().Get("state"), nil), http.StatusSeeOther, "/settings#sso")
+	b.hx = true
+	w = b.do(http.MethodPost, "/settings/sso/link", url.Values{"provider": {"corp"}})
+	if w.Header().Get("HX-Redirect") == "" || auth.begun[3].SsoToken != reauthToken || auth.begun[3].Reauth {
+		t.Fatalf("linking after signing in again: %q %+v", w.Header().Get("HX-Redirect"), auth.begun)
+	}
+	if b.cookies["gochat_sso_reauth"] != nil {
+		t.Fatal("the browser kept the spent proof")
+	}
+	auth.refuse = "sign in again"
+	body = b.do(http.MethodPost, "/settings/sso/link", url.Values{"provider": {"corp"}}).Body.String()
+	if strings.Contains(body, `name="password"`) || !strings.Contains(body, "Continue with Corp ID") || !strings.Contains(body, `&#34;for&#34;: &#34;sso&#34;`) && !strings.Contains(body, `"for": "sso"`) {
+		t.Fatalf("a refused link without a password: %s", body)
 	}
 }

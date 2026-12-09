@@ -559,6 +559,11 @@ func (a *channel) post(msg Post) (*pb.Message, error) {
 		if root, err = a.messageOf(ctx, msg.RootID, ""); err != nil {
 			return nil, err
 		}
+		// A reply joins the thread, whose root it would then be sent: a bot
+		// in privacy mode replies only to what it was sent.
+		if bot := a.privacyBot(msg.P); bot != nil && !addressed(msg.P.UserID, bot, root, nil) {
+			return nil, ierrors.NotFound("message not found")
+		}
 	}
 	atts, err := a.ownAttachments(ctx, msg.P.UserID, attIDs)
 	if err != nil {

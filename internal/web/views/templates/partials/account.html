@@ -41,9 +41,16 @@
   {{end}}
 </ul>
 {{end}}
-<div class="row">
-  {{range .Providers}}<button class="btn" hx-post="/settings/sso/{{.Id}}/link" hx-target="#sso">Link {{.Name}}</button>{{end}}
-</div>
+{{if or .HasPassword .Reauthed}}
+<form hx-post="/settings/sso/link" hx-target="#sso" class="stack">
+  {{if .HasPassword}}<label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="256"><small>Linking adds a way to sign in, so it asks for your password.</small></label>
+  {{else}}<p>You signed in again with {{.Reauthed}}.</p>{{end}}
+  <div class="row">{{range .Providers}}<button class="btn" name="provider" value="{{.Id}}">Link {{.Name}}</button>{{end}}</div>
+</form>
+{{else}}
+<p>Sign in again to link another account.</p>
+<div class="row">{{range .Again}}<button class="btn" hx-post="/settings/delete/sso/{{.Id}}" hx-vals='{"for": "sso"}' hx-target="#sso">Continue with {{.Name}}</button>{{end}}</div>
+{{end}}
 {{end}}
 
 {{define "storage"}}

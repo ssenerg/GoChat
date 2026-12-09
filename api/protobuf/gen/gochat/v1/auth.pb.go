@@ -1578,7 +1578,13 @@ type BeginSSORequest struct {
 	Reauth bool `protobuf:"varint,4,opt,name=reauth,proto3" json:"reauth,omitempty"`
 	// For an app linking an account to its own: BeginSSOLink's ticket, with
 	// the app_challenge it was given for.
-	LinkTicket    string `protobuf:"bytes,5,opt,name=link_ticket,json=linkTicket,proto3" json:"link_ticket,omitempty"`
+	LinkTicket string `protobuf:"bytes,5,opt,name=link_ticket,json=linkTicket,proto3" json:"link_ticket,omitempty"`
+	// Linking from a session proves the account is the caller's, as
+	// DeleteAccount does: its password, or for one without, what a sign-in
+	// again gave (sso_token, with sso_verifier for an app's code).
+	Password      string `protobuf:"bytes,6,opt,name=password,proto3" json:"password,omitempty"`
+	SsoToken      string `protobuf:"bytes,7,opt,name=sso_token,json=ssoToken,proto3" json:"sso_token,omitempty"`
+	SsoVerifier   string `protobuf:"bytes,8,opt,name=sso_verifier,json=ssoVerifier,proto3" json:"sso_verifier,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1644,6 +1650,27 @@ func (x *BeginSSORequest) GetReauth() bool {
 func (x *BeginSSORequest) GetLinkTicket() string {
 	if x != nil {
 		return x.LinkTicket
+	}
+	return ""
+}
+
+func (x *BeginSSORequest) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+func (x *BeginSSORequest) GetSsoToken() string {
+	if x != nil {
+		return x.SsoToken
+	}
+	return ""
+}
+
+func (x *BeginSSORequest) GetSsoVerifier() string {
+	if x != nil {
+		return x.SsoVerifier
 	}
 	return ""
 }
@@ -2101,7 +2128,11 @@ type BeginSSOLinkRequest struct {
 	ProviderId string                 `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
 	// The S256 PKCE challenge of a verifier the app keeps, which LinkSSO
 	// takes.
-	AppChallenge  string `protobuf:"bytes,2,opt,name=app_challenge,json=appChallenge,proto3" json:"app_challenge,omitempty"`
+	AppChallenge string `protobuf:"bytes,2,opt,name=app_challenge,json=appChallenge,proto3" json:"app_challenge,omitempty"`
+	// The proof the account is the caller's, as BeginSSORequest takes.
+	Password      string `protobuf:"bytes,3,opt,name=password,proto3" json:"password,omitempty"`
+	SsoToken      string `protobuf:"bytes,4,opt,name=sso_token,json=ssoToken,proto3" json:"sso_token,omitempty"`
+	SsoVerifier   string `protobuf:"bytes,5,opt,name=sso_verifier,json=ssoVerifier,proto3" json:"sso_verifier,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2146,6 +2177,27 @@ func (x *BeginSSOLinkRequest) GetProviderId() string {
 func (x *BeginSSOLinkRequest) GetAppChallenge() string {
 	if x != nil {
 		return x.AppChallenge
+	}
+	return ""
+}
+
+func (x *BeginSSOLinkRequest) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+func (x *BeginSSOLinkRequest) GetSsoToken() string {
+	if x != nil {
+		return x.SsoToken
+	}
+	return ""
+}
+
+func (x *BeginSSOLinkRequest) GetSsoVerifier() string {
+	if x != nil {
+		return x.SsoVerifier
 	}
 	return ""
 }
@@ -2670,7 +2722,7 @@ const file_gochat_v1_auth_proto_rawDesc = "" +
 	"\arevoked\x18\x01 \x01(\x05R\arevoked\"\x19\n" +
 	"\x17ListSSOProvidersRequest\"P\n" +
 	"\x18ListSSOProvidersResponse\x124\n" +
-	"\tproviders\x18\x01 \x03(\v2\x16.gochat.v1.SSOProviderR\tproviders\"\xb3\x01\n" +
+	"\tproviders\x18\x01 \x03(\v2\x16.gochat.v1.SSOProviderR\tproviders\"\x8f\x02\n" +
 	"\x0fBeginSSORequest\x12\x1f\n" +
 	"\vprovider_id\x18\x01 \x01(\tR\n" +
 	"providerId\x12!\n" +
@@ -2678,7 +2730,10 @@ const file_gochat_v1_auth_proto_rawDesc = "" +
 	"\rapp_challenge\x18\x03 \x01(\tR\fappChallenge\x12\x16\n" +
 	"\x06reauth\x18\x04 \x01(\bR\x06reauth\x12\x1f\n" +
 	"\vlink_ticket\x18\x05 \x01(\tR\n" +
-	"linkTicket\":\n" +
+	"linkTicket\x12\x1a\n" +
+	"\bpassword\x18\x06 \x01(\tR\bpassword\x12\x1b\n" +
+	"\tsso_token\x18\a \x01(\tR\bssoToken\x12!\n" +
+	"\fsso_verifier\x18\b \x01(\tR\vssoVerifier\":\n" +
 	"\x10BeginSSOResponse\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\"_\n" +
@@ -2708,11 +2763,14 @@ const file_gochat_v1_auth_proto_rawDesc = "" +
 	"\x11RedeemSSOResponse\x12.\n" +
 	"\asession\x18\x01 \x01(\v2\x12.gochat.v1.SessionH\x00R\asession\x12\x1d\n" +
 	"\tmfa_token\x18\x02 \x01(\tH\x00R\bmfaTokenB\b\n" +
-	"\x06result\"[\n" +
+	"\x06result\"\xb7\x01\n" +
 	"\x13BeginSSOLinkRequest\x12\x1f\n" +
 	"\vprovider_id\x18\x01 \x01(\tR\n" +
 	"providerId\x12#\n" +
-	"\rapp_challenge\x18\x02 \x01(\tR\fappChallenge\".\n" +
+	"\rapp_challenge\x18\x02 \x01(\tR\fappChallenge\x12\x1a\n" +
+	"\bpassword\x18\x03 \x01(\tR\bpassword\x12\x1b\n" +
+	"\tsso_token\x18\x04 \x01(\tR\bssoToken\x12!\n" +
+	"\fsso_verifier\x18\x05 \x01(\tR\vssoVerifier\".\n" +
 	"\x14BeginSSOLinkResponse\x12\x16\n" +
 	"\x06ticket\x18\x01 \x01(\tR\x06ticket\"2\n" +
 	"\x11GetSSOLinkRequest\x12\x1d\n" +
