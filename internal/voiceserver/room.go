@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/anthdm/hollywood/actor"
 	"github.com/pion/rtcp"
+	"github.com/pion/sdp/v3"
 	"github.com/pion/webrtc/v4"
 	"go.uber.org/zap"
 	"golang.org/x/time/rate"
@@ -126,6 +128,9 @@ type peer struct {
 	// needOffer is set when the peer's tracks changed while it could not
 	// take an offer, or before its first.
 	needOffer bool
+	// candidates counts the candidates the peer trickled, up to
+	// maxCandidates.
+	candidates int
 	// Pion finds candidates on its own goroutine as soon as an offer is
 	// set, before the offer is sent: those found before the first offer
 	// wait, since a browser drops candidates that come before it.
@@ -207,6 +212,10 @@ const (
 	flipBurst = 4
 )
 
+// maxCandidates bounds the candidates a peer may trickle: a browser sends a
+// handful, and Pion keeps every one and scans them all on each add.
+const maxCandidates = 50
+
 // roomTrack is a peer's voice, camera or screen as the others receive it:
 // a voice as one track for all, a camera or screen as a feed, of which
 // each gets a view.
@@ -262,7 +271,8 @@ func (r *room) Receive(c *actor.Context) {
 	case answer:
 		r.answer(c, msg)
 	case candidate:
-		if p := r.peers[msg.session]; p != nil {
+		if p := r.peers[msg.session]; p != nil && p.candidates < maxCandidates {
+			p.candidates++
 			if err := p.pc.AddICECandidate(msg.init); err != nil {
 				r.logger.Debug("bad candidate", zap.String("session", msg.session), zap.Error(err))
 			}
@@ -644,7 +654,16 @@ func (r *room) answer(c *actor.Context, msg answer) {
 	if p == nil {
 		return
 	}
-	if err := p.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: msg.sdp}); err != nil {
+	desc := webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: msg.sdp}
+	// The server is ICE-lite: a lite answer would make it the controlling
+	// side, which takes the peer's best candidate unchecked, so the peer
+	// could aim the server's media at any address.
+	if d, err := desc.Unmarshal(); err == nil && iceLite(d) {
+		r.drop(c, p, closeFailed, "an ICE-lite answer was refused")
+		r.signal(c)
+		return
+	}
+	if err := p.pc.SetRemoteDescription(desc); err != nil {
 		r.logger.Debug("bad answer", zap.String("session", msg.session), zap.Error(err))
 		r.drop(c, p, closeFailed, "the browser's answer was refused")
 		r.signal(c)
@@ -653,6 +672,16 @@ func (r *room) answer(c *actor.Context, msg answer) {
 	if p.needOffer {
 		r.signal(c)
 	}
+}
+
+// iceLite reports whether a description says its side is ICE-lite, on the
+// session as Pion reads it, space and all, or on a media section.
+func iceLite(d *sdp.SessionDescription) bool {
+	attrs := slices.Clone(d.Attributes)
+	for _, m := range d.MediaDescriptions {
+		attrs = append(attrs, m.Attributes...)
+	}
+	return slices.ContainsFunc(attrs, func(a sdp.Attribute) bool { return strings.TrimSpace(a.Key) == sdp.AttrKeyICELite })
 }
 
 func (r *room) speaking(msg speaking) {
