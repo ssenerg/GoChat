@@ -26,6 +26,7 @@ import (
 type fakeRepo struct {
 	mu        sync.Mutex
 	users     map[gocql.UUID]bool
+	owners    map[gocql.UUID]gocql.UUID // bots' owners
 	used      map[gocql.UUID]int64
 	quotas    map[gocql.UUID]int64
 	inserted  []*models.Attachment
@@ -54,6 +55,9 @@ func (f *fakeRepo) InsertAttachment(_ context.Context, a *models.Attachment) err
 }
 
 func (f *fakeRepo) GetUser(_ context.Context, id gocql.UUID) (*models.User, error) {
+	if owner, ok := f.owners[id]; ok {
+		return &models.User{ID: id, Bot: true, BotOwner: owner}, nil
+	}
 	if !f.users[id] {
 		return nil, ierrors.NotFound("not found")
 	}
@@ -120,7 +124,7 @@ func (f *fakeRepo) DeleteOrphan(_ context.Context, id gocql.UUID) (bool, error) 
 	for i, a := range f.inserted {
 		if a.ID == id && ids.IsZero(a.MessageID) {
 			f.inserted = append(f.inserted[:i], f.inserted[i+1:]...)
-			f.used[a.UploaderID] -= a.Size
+			f.used[a.PayerID] -= a.Size
 			return true, nil
 		}
 	}
@@ -150,7 +154,7 @@ func newFixture(t *testing.T, quota int64) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := &fakeRepo{users: map[gocql.UUID]bool{}, used: map[gocql.UUID]int64{}, quotas: map[gocql.UUID]int64{}}
+	repo := &fakeRepo{users: map[gocql.UUID]bool{}, owners: map[gocql.UUID]gocql.UUID{}, used: map[gocql.UUID]int64{}, quotas: map[gocql.UUID]int64{}}
 	cfg := &Config{Workers: 2, OpTimeout: 5 * time.Second, MaxSize: 1 << 20, Quota: quota, MaxUploads: 4, MaxUserUploads: 2, OrphanAfter: time.Hour, JanitorInterval: time.Minute}
 	pid := engine.Spawn(Pool(&Deps{
 		Logger: zap.NewNop(), Cfg: cfg, Repo: repo, Storage: fakeStorage{repo}, Authz: authztest.New(t), Engine: engine,
@@ -207,6 +211,26 @@ func TestQuotaBoundsUploads(t *testing.T) {
 	u, err := ask[*StorageUsage](f, Usage{P: p})
 	if err != nil || u.Used != 1000 || u.Quota != 1000 || u.Custom {
 		t.Fatalf("usage: %v %+v", err, u)
+	}
+}
+
+func TestBotsUploadOnTheirOwnersQuota(t *testing.T) {
+	f := newFixture(t, 1000)
+	owner, bot := principal(models.SystemRoleUser), principal(models.SystemRoleUser)
+	bot.Bot = true
+	f.repo.owners[bot.UserID] = owner.UserID
+	if _, err := f.upload(owner, 600); err != nil {
+		t.Fatal(err)
+	}
+	up, err := f.upload(bot, 600)
+	if !errors.Is(err, ErrQuota) || up.Room != 400 || up.Payer != owner.UserID {
+		t.Fatalf("a bot's upload passed its owner's quota: %v %+v", err, up)
+	}
+	if _, err := f.upload(bot, 400); err != nil {
+		t.Fatal(err)
+	}
+	if f.repo.used[owner.UserID] != 1000 || f.repo.used[bot.UserID] != 0 || f.repo.inserted[1].PayerID != owner.UserID {
+		t.Fatalf("charged the owner %d and the bot %d", f.repo.used[owner.UserID], f.repo.used[bot.UserID])
 	}
 }
 

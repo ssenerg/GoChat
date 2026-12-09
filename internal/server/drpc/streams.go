@@ -59,10 +59,10 @@ func (s *fileService) Upload(stream pb.DRPCFileService_UploadStream) error {
 	if err != nil {
 		return err
 	}
-	if !s.startUpload(p.UserID) {
+	if !s.startUpload(up.Payer) {
 		return ierrors.ResourceExhausted("too many uploads at once, wait for one to finish")
 	}
-	defer s.endUpload(p.UserID)
+	defer s.endUpload(up.Payer)
 	select {
 	case s.uploads <- struct{}{}:
 		defer func() { <-s.uploads }()
