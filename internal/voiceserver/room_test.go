@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/ssenerg/gochat/internal/actors"
 )
@@ -171,8 +173,9 @@ type frame struct {
 	key   bool
 }
 
-// hello is what a client says of itself as it identifies.
-type hello struct{ video, simulcast, layers bool }
+// hello is what a client says of itself as it identifies. lite makes it
+// ICE-lite, which no browser is.
+type hello struct{ video, simulcast, layers, lite bool }
 
 func (s *sfu) join(session, userID string, send bool) (*client, error) {
 	return s.joinWith(session, userID, send, false, nil)
@@ -187,6 +190,7 @@ func (s *sfu) joinWith(session, userID string, send, video bool, beforeAnswer fu
 func (s *sfu) joinAs(session, userID string, send bool, h hello, beforeAnswer func(*client, *slots)) (*client, error) {
 	se := webrtc.SettingEngine{}
 	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
+	se.SetLite(h.lite)
 	api := webrtc.NewAPI(webrtc.WithSettingEngine(se))
 	pc, err := api.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
@@ -525,6 +529,66 @@ func TestDropAllEndsEveryConnection(t *testing.T) {
 		return a.closed != nil && a.closed.code == closeUnavailable
 	})
 	eventually(t, "the chat server hears it", func() bool { return s.link.has("s-a") })
+}
+
+// A peer that answers ICE-lite would make the server take its candidates
+// unchecked, and so aim the server's media anywhere: it is let go.
+func TestAnICELiteAnswerIsRefused(t *testing.T) {
+	s := newSFU(t, 2)
+	mallory, err := s.joinAs("s-mallory", "mallory", false, hello{lite: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "mallory is let go", func() bool {
+		mallory.mu.Lock()
+		defer mallory.mu.Unlock()
+		return mallory.closed != nil && mallory.closed.code == closeFailed && mallory.closed.reason == "an ICE-lite answer was refused"
+	})
+	eventually(t, "the chat server hears mallory left", func() bool { return s.link.has("s-mallory") })
+
+	// Pion takes the attribute with spaces around it, and a peer may put it
+	// on a media section.
+	for _, d := range []*sdp.SessionDescription{
+		{Attributes: []sdp.Attribute{{Key: " ice-lite "}}},
+		{MediaDescriptions: []*sdp.MediaDescription{{Attributes: []sdp.Attribute{{Key: "ice-lite"}}}}},
+	} {
+		if !iceLite(d) {
+			t.Errorf("not taken for ICE-lite: %+v", d)
+		}
+	}
+	if iceLite(&sdp.SessionDescription{Attributes: []sdp.Attribute{{Key: "ice-options", Value: "trickle"}}}) {
+		t.Error("a full agent taken for ICE-lite")
+	}
+}
+
+// A peer's candidates past maxCandidates never reach Pion, which keeps and
+// scans every one.
+func TestAPeersCandidatesAreCapped(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	engine, err := actor.NewEngine(actor.NewEngineConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := engine.Spawn(func() actor.Receiver { return &fakeLink{} }, "link")
+	room := engine.Spawn(newRoom(zap.New(core), &Config{MaxPeersPerRoom: 2}, newMedia(t), link, link, "room"), "room")
+	t.Cleanup(func() { <-engine.Poison(room).Done() })
+	join := func(session string) {
+		t.Helper()
+		if _, err := actors.Ask[joined](context.Background(), engine, room, addPeer{session: session, out: newSender(256)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	join("s-a")
+	// The peer never answers, so Pion refuses each candidate it is handed,
+	// and the room logs each.
+	for i := range maxCandidates + 20 {
+		engine.Send(room, candidate{session: "s-a", init: webrtc.ICECandidateInit{Candidate: fmt.Sprintf("candidate:%d 1 udp 2130706431 192.0.2.1 %d typ host", i, 10000+i)}})
+	}
+	// The room takes its messages in order: once b is in, a's are done.
+	join("s-b")
+	if n := logs.FilterMessage("bad candidate").Len(); n != maxCandidates {
+		t.Fatalf("pion was handed %d candidates, want %d", n, maxCandidates)
+	}
 }
 
 func TestICEServersSignTURNCredentials(t *testing.T) {
