@@ -113,14 +113,18 @@ func (w *worker) begin(ctx context.Context, msg BeginUpload) (*Upload, error) {
 	if !w.Authz.Can(authz.ObjFile, authz.ActUpload, string(acc.Role), string(msg.P.Role)) {
 		return nil, ierrors.PermissionDenied()
 	}
-	room, err := w.room(ctx, msg.P.UserID)
+	payer, err := w.payer(ctx, msg.P)
+	if err != nil {
+		return nil, err
+	}
+	room, err := w.room(ctx, payer)
 	if err != nil {
 		return nil, err
 	}
 	if room == 0 {
 		return nil, ErrQuota
 	}
-	up := &Upload{ID: ids.New(), ChannelID: channelID, Name: validate.Filename(msg.Name), Voice: msg.Voice, Room: room}
+	up := &Upload{ID: ids.New(), ChannelID: channelID, Name: validate.Filename(msg.Name), Voice: msg.Voice, Room: room, Payer: payer}
 	up.ObjectKey = "attachments/" + channelID.String() + "/" + up.ID.String()
 	if msg.Voice {
 		if acc.Channel.VoiceDisabled {
@@ -132,6 +136,19 @@ func (w *worker) begin(ctx context.Context, msg BeginUpload) (*Upload, error) {
 		up.DurationMS = int(msg.DurationMS)
 	}
 	return up, nil
+}
+
+// payer is whose storage p's uploads are charged to: a bot's owner, so
+// one person cannot multiply their quota with bots.
+func (w *worker) payer(ctx context.Context, p *models.Principal) (gocql.UUID, error) {
+	if !p.Bot {
+		return p.UserID, nil
+	}
+	u, err := w.Repo.GetUser(ctx, p.UserID)
+	if err != nil {
+		return gocql.UUID{}, err
+	}
+	return u.BotOwner, nil
 }
 
 // room is how many more bytes userID may store, -1 for no limit.
@@ -161,11 +178,12 @@ func (w *worker) complete(ctx context.Context, msg CompleteUpload) (*pb.Attachme
 		ObjectKey:   u.ObjectKey,
 		CreatedAt:   time.Now().UTC(),
 		Counted:     true,
+		PayerID:     u.Payer,
 		Voice:       u.Voice,
 		DurationMS:  u.DurationMS,
 	}
 	// Charged first, so uploads at once cannot pass the quota together.
-	ok, err := w.Repo.ChargeStorage(ctx, msg.P.UserID, msg.Size, w.Cfg.Quota)
+	ok, err := w.Repo.ChargeStorage(ctx, u.Payer, msg.Size, w.Cfg.Quota)
 	if err != nil {
 		return nil, err
 	}
@@ -185,8 +203,8 @@ func (w *worker) complete(ctx context.Context, msg CompleteUpload) (*pb.Attachme
 func (w *worker) release(att *models.Attachment) {
 	ctx, cancel := context.WithTimeout(context.Background(), w.Cfg.OpTimeout)
 	defer cancel()
-	if err := w.Repo.ReleaseStorage(ctx, att.UploaderID, att.Size); err != nil {
-		w.Logger.Warn("failed to release storage", zap.String("user", att.UploaderID.String()), zap.Error(err))
+	if err := w.Repo.ReleaseStorage(ctx, att.PayerID, att.Size); err != nil {
+		w.Logger.Warn("failed to release storage", zap.String("user", att.PayerID.String()), zap.Error(err))
 	}
 }
 

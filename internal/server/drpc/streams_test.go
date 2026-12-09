@@ -6,8 +6,59 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anthdm/hollywood/actor"
+	"github.com/gocql/gocql"
+
 	pb "github.com/ssenerg/gochat/api/protobuf/gen/gochat/v1"
+	"github.com/ssenerg/gochat/internal/actors"
+	"github.com/ssenerg/gochat/internal/core/ids"
+	"github.com/ssenerg/gochat/internal/core/models"
+	ierrors "github.com/ssenerg/gochat/internal/errors"
+	"github.com/ssenerg/gochat/internal/services"
+	"github.com/ssenerg/gochat/internal/services/files"
 )
+
+// headerStream is an upload that sends only headers.
+type headerStream struct {
+	pb.DRPCFileService_UploadStream
+	ctx context.Context
+}
+
+func (s *headerStream) Context() context.Context { return s.ctx }
+
+func (s *headerStream) Recv() (*pb.UploadRequest, error) {
+	return &pb.UploadRequest{Part: &pb.UploadRequest_Header{Header: &pb.UploadHeader{Name: "f.bin"}}}, nil
+}
+
+// payerFiles begins every upload as payer's.
+type payerFiles struct{ payer gocql.UUID }
+
+func (f payerFiles) Receive(c *actor.Context) {
+	if _, ok := c.Message().(files.BeginUpload); ok {
+		actors.Reply(c, &files.Upload{Payer: f.payer, Room: -1})
+	}
+}
+
+func TestBotsUploadInTheirOwnersSlots(t *testing.T) {
+	engine, err := actor.NewEngine(actor.NewEngineConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := ids.New()
+	pid := engine.Spawn(func() actor.Receiver { return payerFiles{owner} }, "files")
+	t.Cleanup(func() { <-engine.Poison(pid).Done() })
+	s := &fileService{&base{
+		sys: &services.System{Engine: engine, Files: pid}, cfg: &services.Config{Files: &files.Config{MaxUserUploads: 1}},
+		uploads: make(chan struct{}, 1), uploading: map[gocql.UUID]int{owner: 1},
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	bot := &models.Principal{UserID: ids.New(), Bot: true}
+	err = s.Upload(&headerStream{ctx: context.WithValue(ctx, principalKey{}, bot)})
+	if !ierrors.Is(err, ierrors.CodeResourceExhausted) || len(s.uploading) != 1 {
+		t.Fatalf("a bot uploaded past its owner's slots: %v, %v", err, s.uploading)
+	}
+}
 
 func TestWatchChecksTakeTheLatestFewAtATime(t *testing.T) {
 	checks := newWatchChecks(2, 10*time.Millisecond)

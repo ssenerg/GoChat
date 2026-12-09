@@ -24,6 +24,9 @@ type Upload struct {
 	ObjectKey string
 	// Room is how many bytes the uploader may still store, -1 for no limit.
 	Room int64
+	// Payer is whose storage and upload slots the upload counts against:
+	// a bot's owner, or else the uploader.
+	Payer gocql.UUID
 	// Voice uploads must be audio, which the transport checks.
 	Voice      bool
 	DurationMS int

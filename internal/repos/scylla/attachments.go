@@ -12,7 +12,7 @@ import (
 	ierrors "github.com/ssenerg/gochat/internal/errors"
 )
 
-const attachmentColumns = "id, channel_id, uploader_id, name, content_type, size, object_key, message_id, created_at, counted, voice, duration_ms"
+const attachmentColumns = "id, channel_id, uploader_id, name, content_type, size, object_key, message_id, created_at, counted, payer_id, voice, duration_ms"
 
 // PendingShards spreads a day's unposted uploads over several partitions.
 const PendingShards = 16
@@ -40,8 +40,8 @@ func pendingShard(id gocql.UUID) int {
 
 func (r *Repository) InsertAttachment(ctx context.Context, a *models.Attachment) error {
 	b := r.batch(ctx, true)
-	b.Query("INSERT INTO attachments (id, channel_id, uploader_id, name, content_type, size, object_key, created_at, counted, voice, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		a.ID, a.ChannelID, a.UploaderID, a.Name, a.ContentType, a.Size, a.ObjectKey, a.CreatedAt, a.Counted, a.Voice, a.DurationMS)
+	b.Query("INSERT INTO attachments (id, channel_id, uploader_id, name, content_type, size, object_key, created_at, counted, payer_id, voice, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		a.ID, a.ChannelID, a.UploaderID, a.Name, a.ContentType, a.Size, a.ObjectKey, a.CreatedAt, a.Counted, a.PayerID, a.Voice, a.DurationMS)
 	b.Query("INSERT INTO pending_uploads (day, shard, id, object_key, created_at) VALUES (?, ?, ?, ?, ?)",
 		PendingDay(a.CreatedAt), pendingShard(a.ID), a.ID, a.ObjectKey, a.CreatedAt)
 	return r.execBatch(b)
@@ -160,12 +160,16 @@ func (r *Repository) ListPendingUploads(ctx context.Context, day int32) ([]*Pend
 	return out, nil
 }
 
-// uncount takes a deleted attachment out of its uploader's usage.
+// uncount takes a deleted attachment out of its payer's usage.
 func (r *Repository) uncount(ctx context.Context, a *models.Attachment) {
 	if !a.Counted {
 		return
 	}
-	if err := r.ReleaseStorage(ctx, a.UploaderID, a.Size); err != nil {
-		r.logger.Warn("failed to release storage", zap.String("user", a.UploaderID.String()), zap.Error(err))
+	payer := a.PayerID
+	if ids.IsZero(payer) {
+		payer = a.UploaderID
+	}
+	if err := r.ReleaseStorage(ctx, payer, a.Size); err != nil {
+		r.logger.Warn("failed to release storage", zap.String("user", payer.String()), zap.Error(err))
 	}
 }

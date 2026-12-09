@@ -262,8 +262,11 @@ type Attachment struct {
 	ObjectKey   string     `db:"object_key"`
 	MessageID   gocql.UUID `db:"message_id"`
 	CreatedAt   time.Time  `db:"created_at"`
-	// Counted is set when Size is part of the uploader's storage usage.
+	// Counted is set when Size is part of the payer's storage usage.
 	Counted bool `db:"counted"`
+	// PayerID is who was charged for the file, a bot's owner; zero means
+	// the uploader.
+	PayerID gocql.UUID `db:"payer_id"`
 	// Voice marks a voice message, DurationMS its length as recorded.
 	Voice      bool `db:"voice"`
 	DurationMS int  `db:"duration_ms"`

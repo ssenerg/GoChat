@@ -22,6 +22,12 @@ import (
 const (
 	chunkSize         = 64 << 10
 	maxFilesPerUpload = 10
+	// maxDownloads bounds the downloads one address streams at once, each
+	// holding a server connection; an office behind one NAT stays under it.
+	maxDownloads = 32
+	// minTransferBytes is what an upload must bring in each idle timeout
+	// spent waiting on it, so a trickle cannot hold an upload slot.
+	minTransferBytes = 16 << 10
 )
 
 // upload streams each file part of a multipart request to the server
@@ -163,24 +169,35 @@ func (h *Handler) sendFile(ctx context.Context, header *pb.UploadHeader, body io
 	return res.Attachment, nil
 }
 
-// idleBody fails an upload that stalls, so a slow sender cannot hold an
-// upload slot for the whole transfer timeout.
+// idleBody fails an upload that stalls or trickles, so a slow sender
+// cannot hold an upload slot for the whole transfer timeout.
 type idleBody struct {
 	io.ReadCloser
 	rc   *http.ResponseController
 	idle time.Duration
 	end  time.Time
+	// waited and got are the time spent waiting on the sender, and the
+	// bytes it sent, since it last brought minTransferBytes.
+	waited time.Duration
+	got    int
 }
 
 func (b *idleBody) Read(p []byte) (int, error) {
-	deadline := time.Now().Add(b.idle)
+	if b.got >= minTransferBytes {
+		b.waited, b.got = 0, 0
+	}
+	start := time.Now()
+	deadline := start.Add(b.idle - b.waited)
 	if deadline.After(b.end) {
 		deadline = b.end
 	}
 	if err := b.rc.SetReadDeadline(deadline); err != nil {
 		return 0, err
 	}
-	return b.ReadCloser.Read(p)
+	n, err := b.ReadCloser.Read(p)
+	b.waited += time.Since(start)
+	b.got += n
+	return n, err
 }
 
 // streamErr prefers the server's reason for ending a stream over the send
@@ -222,6 +239,11 @@ func (h *Handler) sendDownload(w http.ResponseWriter, r *http.Request, call drpc
 		fail(errNoPage)
 		return
 	}
+	if !h.downloads.take(call.ClientIP) {
+		fail(ierrors.ResourceExhausted("too many downloads at once, wait for one to finish"))
+		return
+	}
+	defer h.downloads.give(call.ClientIP)
 	etag := `"` + id + `"`
 	req := &pb.DownloadRequest{AttachmentId: id}
 	// An attachment never changes, so its id is its validator.
@@ -229,8 +251,9 @@ func (h *Handler) sendDownload(w http.ResponseWriter, r *http.Request, call drpc
 		req.Range = parseRange(r.Header.Get("Range"))
 	}
 	rc := http.NewResponseController(w)
-	_ = rc.SetWriteDeadline(time.Now().Add(h.cfg.HTTP.TransferTimeout))
-	ctx, cancel := context.WithTimeout(r.Context(), h.cfg.HTTP.TransferTimeout)
+	end := time.Now().Add(h.cfg.HTTP.TransferTimeout)
+	_ = rc.SetWriteDeadline(end)
+	ctx, cancel := context.WithDeadline(r.Context(), end)
 	defer cancel()
 	stream, err := h.client.Files.Download(h.client.Stream(ctx, call), req)
 	if err != nil {
@@ -304,6 +327,9 @@ func (h *Handler) sendDownload(w http.ResponseWriter, r *http.Request, call drpc
 			h.logger.Debug("download cut short", zap.Error(err))
 			return
 		}
+		// A reader that stops reading is dropped within the idle timeout,
+		// rather than holding a server connection for the whole transfer.
+		_ = rc.SetWriteDeadline(time.Now().Add(min(h.cfg.HTTP.TransferIdleTimeout, time.Until(end))))
 		if _, err := w.Write(msg.GetChunk()); err != nil {
 			return
 		}

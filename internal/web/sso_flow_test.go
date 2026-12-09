@@ -215,7 +215,7 @@ func newGateway(t *testing.T, register func(*drpcmux.Mux) error) *browser {
 	}
 	h := NewHandler(zap.NewNop(), &Config{
 		PublicURL: flowOrigin, RateLimit: &RateLimitConfig{AuthPerMinute: 6000, AuthBurst: 100, RequestsPerSecond: 100, RequestBurst: 100},
-		HTTP: &HTTPConfig{WriteTimeout: 10 * time.Second},
+		HTTP: &HTTPConfig{WriteTimeout: 10 * time.Second, TransferTimeout: 10 * time.Second, TransferIdleTimeout: 200 * time.Millisecond},
 	}, client, r, nil, nil)
 	return &browser{t: t, h: h.Routes(), cookies: make(map[string]*http.Cookie)}
 }

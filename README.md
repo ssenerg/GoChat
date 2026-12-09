@@ -328,10 +328,10 @@ that carry what people post.
   under `photos/`, and link previews' pictures under `previews/<id>`, named
   by their content so a picture shared by many messages is kept once. Uploads
   stream through the server, which sniffs the content type and enforces the
-  size limit and the uploader's quota; attachments never posted are deleted
-  by a janitor. What each person stores is kept as a running total, updated
-  with lightweight transactions as files come and go, so a quota never needs
-  a scan.
+  size limit and the uploader's quota, which for a bot is its owner's;
+  attachments never posted are deleted by a janitor. What each person stores
+  is kept as a running total, updated with lightweight transactions as files
+  come and go, so a quota never needs a scan.
 - **Voice messages** are attachments marked as voice. The browser records
   them with `MediaRecorder` and uploads them with their length; the server
   takes them only in channels that allow voice, only up to
