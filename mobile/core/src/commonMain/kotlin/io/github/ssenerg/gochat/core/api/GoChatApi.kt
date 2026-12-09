@@ -49,8 +49,12 @@ class GoChatApi(val client: ApiClient) {
     suspend fun ssoIdentities() = auth("ListSSOIdentities", ListSSOIdentitiesRequest(), ListSSOIdentitiesResponse.ADAPTER).identities
 
     /** Begins linking an account at [provider]: the ticket the page in the browser opens with, beside [challenge]. */
-    suspend fun beginSsoLink(provider: String, challenge: String) =
-        auth("BeginSSOLink", BeginSSOLinkRequest(provider_id = provider, app_challenge = challenge), BeginSSOLinkResponse.ADAPTER).ticket
+    suspend fun beginSsoLink(provider: String, challenge: String, password: String = "", ssoCode: String = "", ssoVerifier: String = "") =
+        auth(
+            "BeginSSOLink",
+            BeginSSOLinkRequest(provider_id = provider, app_challenge = challenge, password = password, sso_token = ssoCode, sso_verifier = ssoVerifier),
+            BeginSSOLinkResponse.ADAPTER,
+        ).ticket
 
     /** Links the account the browser came back with, given the verifier the link began with. */
     suspend fun linkSso(code: String, verifier: String) =

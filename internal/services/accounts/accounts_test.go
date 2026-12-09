@@ -184,6 +184,11 @@ func (f *fakeRepo) ListUserSessions(_ context.Context, userID gocql.UUID) ([]*mo
 }
 
 func (f *fakeRepo) DeleteUserSessions(ctx context.Context, userID gocql.UUID, keep []byte) ([][]byte, error) {
+	f.mu.Lock()
+	if u := f.users[userID]; u != nil {
+		u.SessionsAfter, u.SessionKept = time.Now().UTC(), keep
+	}
+	f.mu.Unlock()
 	list, _ := f.ListUserSessions(ctx, userID)
 	var out [][]byte
 	for _, s := range list {
@@ -229,15 +234,26 @@ func (f *fakeRepo) CreateMFAChallenge(_ context.Context, c *models.MFAChallenge,
 	return nil
 }
 
-func (f *fakeRepo) GetMFAChallenge(context.Context, []byte) (*models.MFAChallenge, error) {
-	return nil, errUnused
+func (f *fakeRepo) GetMFAChallenge(_ context.Context, hash []byte) (*models.MFAChallenge, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.challenges[string(hash)]
+	if !ok {
+		return nil, ierrors.NotFound("not found")
+	}
+	cc := *c
+	return &cc, nil
 }
 
 func (f *fakeRepo) CountMFAAttempt(context.Context, *models.MFAChallenge, time.Time) (bool, error) {
-	return false, errUnused
+	return true, nil
 }
-func (f *fakeRepo) ConsumeMFAChallenge(context.Context, []byte) (bool, error) {
-	return false, errUnused
+func (f *fakeRepo) ConsumeMFAChallenge(_ context.Context, hash []byte) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.challenges[string(hash)]
+	delete(f.challenges, string(hash))
+	return ok, nil
 }
 func (f *fakeRepo) GetTeam(context.Context, gocql.UUID) (*models.Team, error) { return nil, errUnused }
 func (f *fakeRepo) GetTeamMember(context.Context, gocql.UUID, gocql.UUID) (*models.TeamMember, error) {
@@ -419,6 +435,60 @@ func TestASignInRacingAPasswordChangeFails(t *testing.T) {
 		f.repo.mu.Unlock()
 	}
 	f.login(carol, "10.0.0.3")
+}
+
+func TestARevokeEndsTheSessionsItMissed(t *testing.T) {
+	f := newFixture(t, nil)
+	carol := f.user("carol", models.SystemRoleUser)
+	kept, keptToken := f.login(carol, "10.0.0.3")
+	if _, err := ask[Revoked](f, RevokeSessions{P: kept}); err != nil {
+		t.Fatal(err)
+	}
+	// One made as the revoke listed them, which its deletes missed.
+	missed := secure.Token()
+	now := time.Now().UTC()
+	if err := f.repo.CreateSession(context.Background(), &models.Session{TokenHash: secure.Hash(missed), UserID: carol.ID, CreatedAt: now.Add(-time.Second), ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ask[*models.Principal](f, Authenticate{Token: missed}); !ierrors.Is(err, ierrors.CodeUnauthenticated) {
+		t.Fatalf("a session from before the revoke: %v", err)
+	}
+	for _, token := range []string{keptToken, func() string { _, t := f.login(carol, "10.0.0.4"); return t }()} {
+		if _, err := ask[*models.Principal](f, Authenticate{Token: token}); err != nil {
+			t.Fatalf("the kept or a later session: %v", err)
+		}
+	}
+}
+
+func TestARevokeEndsTheSignInsBegunBeforeIt(t *testing.T) {
+	f := newFixture(t, nil)
+	admin := f.user("ada", models.SystemRoleAdmin)
+	ap, _ := f.login(admin, "10.0.0.1")
+	eve := f.user("eve", models.SystemRoleUser)
+	f.repo.mu.Lock()
+	f.repo.users[eve.ID].TOTPEnabled = true
+	f.repo.mu.Unlock()
+	begin := func() string {
+		t.Helper()
+		res, err := ask[*LoginResult](f, Login{Login: "eve", Password: "eve-password", IP: "10.0.0.5"})
+		if err != nil || res.MFAToken == "" {
+			t.Fatalf("sign-in: %v %+v", err, res)
+		}
+		return res.MFAToken
+	}
+	early := begin()
+	time.Sleep(2 * time.Millisecond)
+	if _, err := ask[Revoked](f, RevokeSessions{P: ap, UserID: eve.ID.String()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ask[*LoginResult](f, VerifyMFA{Token: early, Code: "123456"}); !ierrors.Is(err, ierrors.CodeFailedPrecondition) {
+		t.Fatalf("a sign-in begun before the revoke: %v", err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	// One begun after it goes on to the code, which this one gets wrong.
+	if _, err := ask[*LoginResult](f, VerifyMFA{Token: begin(), Code: "123456"}); err == nil || ierrors.Is(err, ierrors.CodeFailedPrecondition) {
+		t.Fatalf("a sign-in begun after the revoke: %v", err)
+	}
 }
 
 func TestRevocationsForgetDevices(t *testing.T) {

@@ -96,6 +96,10 @@ type User struct {
 	// DeletedAt is when the account was deleted; its row stays for its
 	// messages.
 	DeletedAt time.Time `db:"deleted_at"`
+	// SessionsAfter ends the sessions, but SessionKept, and the sign-ins
+	// begun before it, so a revoke a session slips past still holds.
+	SessionsAfter time.Time `db:"sessions_after"`
+	SessionKept   []byte    `db:"session_kept"`
 }
 
 type Session struct {

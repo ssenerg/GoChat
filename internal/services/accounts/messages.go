@@ -149,13 +149,16 @@ type BeginSSO struct {
 	Provider, RedirectURI, AppChallenge, LinkTicket string
 	Reauth                                          bool
 	P                                               *models.Principal
+	// The proof a link from P's session needs, as DeleteAccount takes.
+	Password, SSOToken, SSOVerifier string
 }
 
 // BeginSSOLink replies with the ticket an app begins linking an identity
 // to P's account with, in a browser that has no session.
 type BeginSSOLink struct {
-	P                      *models.Principal
-	Provider, AppChallenge string
+	P                               *models.Principal
+	Provider, AppChallenge          string
+	Password, SSOToken, SSOVerifier string
 }
 
 type SSOStart struct{ URL, State string }

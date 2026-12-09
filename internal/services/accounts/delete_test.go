@@ -228,7 +228,11 @@ func TestASignInAgainIsFresh(t *testing.T) {
 	f, idp := newSSOFixture(t, nil)
 	ann := f.signedIn(f.sso(idp, person{}, BeginSSO{}, FinishSSO{}))
 	for reauth, want := range map[bool]string{true: "0", false: ""} {
-		start, err := ask[*SSOStart](f, BeginSSO{P: ann, Provider: "idp", RedirectURI: testRedirect, Reauth: reauth})
+		b := BeginSSO{Provider: "idp", RedirectURI: testRedirect, Reauth: reauth}
+		if reauth {
+			b.P = ann
+		}
+		start, err := ask[*SSOStart](f, b)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -217,6 +217,12 @@ message BeginSSORequest {
   // For an app linking an account to its own: BeginSSOLink's ticket, with
   // the app_challenge it was given for.
   string link_ticket = 5;
+  // Linking from a session proves the account is the caller's, as
+  // DeleteAccount does: its password, or for one without, what a sign-in
+  // again gave (sso_token, with sso_verifier for an app's code).
+  string password = 6;
+  string sso_token = 7;
+  string sso_verifier = 8;
 }
 
 message BeginSSOResponse {
@@ -290,6 +296,10 @@ message BeginSSOLinkRequest {
   // The S256 PKCE challenge of a verifier the app keeps, which LinkSSO
   // takes.
   string app_challenge = 2;
+  // The proof the account is the caller's, as BeginSSORequest takes.
+  string password = 3;
+  string sso_token = 4;
+  string sso_verifier = 5;
 }
 
 message BeginSSOLinkResponse {

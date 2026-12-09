@@ -742,10 +742,14 @@ class ChatSession internal constructor(
     /** Unlinks an account at a provider. Returns why not, or null. */
     suspend fun unlinkSso(id: SSOIdentity): String? = act { api.unlinkSso(id.issuer, id.subject) }
 
-    /** The page that links an account at [provider] in the browser, for the app holding [pkce]'s verifier. */
-    internal suspend fun linkPage(provider: String, pkce: Pkce): String {
+    /**
+     * The page that links an account at [provider] in the browser, for the
+     * app holding [pkce]'s verifier, given the account's [password] or, for
+     * one without, a sign-in again's [proof].
+     */
+    internal suspend fun linkPage(provider: String, pkce: Pkce, password: String, proof: Reauth.Proof?): String {
         val ticket = try {
-            api.beginSsoLink(provider, pkce.challenge)
+            api.beginSsoLink(provider, pkce.challenge, password, proof?.code.orEmpty(), proof?.verifier.orEmpty())
         } catch (e: ApiException) {
             // A server from before apps could link.
             if (e.code == ApiException.UNIMPLEMENTED) throw ApiException(e.code, "This server links accounts in Settings on the web.")

@@ -31,7 +31,7 @@ func (w *worker) deleteAccount(ctx context.Context, msg DeleteAccount) (Done, er
 	if err := w.keepAnAdmin(ctx, user); err != nil {
 		return Done{}, err
 	}
-	if user, err = w.reauthenticate(ctx, msg); err != nil {
+	if user, err = w.reauthenticate(ctx, msg.P, msg.Password, msg.SSOToken, msg.SSOVerifier); err != nil {
 		return Done{}, err
 	}
 	if user.TOTPEnabled {
@@ -110,23 +110,23 @@ func (w *worker) resumeAccount(ctx context.Context, msg ResumeAccount) (Done, er
 
 // reauthenticate proves the caller owns the account: by its password, or
 // for one without, by a sign-in at its provider that just finished.
-func (w *worker) reauthenticate(ctx context.Context, msg DeleteAccount) (*models.User, error) {
-	user, err := w.Repo.GetUser(ctx, msg.P.UserID)
+func (w *worker) reauthenticate(ctx context.Context, p *models.Principal, pass, ssoToken, ssoVerifier string) (*models.User, error) {
+	user, err := w.Repo.GetUser(ctx, p.UserID)
 	if err != nil {
 		return nil, err
 	}
 	if user.PasswordHash != "" {
-		return w.verifyPassword(ctx, msg.P, msg.Password)
+		return w.verifyPassword(ctx, p, pass)
 	}
-	if msg.SSOToken == "" {
-		return nil, ierrors.FailedPrecondition("this account has no password: sign in again with single sign-on to delete it")
+	if ssoToken == "" {
+		return nil, ierrors.FailedPrecondition("this account has no password: sign in again with single sign-on first")
 	}
-	t, err := w.takeTicket(ctx, msg.SSOToken, models.SSOTicketReauth)
+	t, err := w.takeTicket(ctx, ssoToken, models.SSOTicketReauth)
 	if err != nil {
 		return nil, err
 	}
 	// A ticket is spent either way, so a stolen one is no use to guess with.
-	if t.UserID != user.ID || (t.Challenge != "" && !verifies(msg.SSOVerifier, t.Challenge)) {
+	if t.UserID != user.ID || (t.Challenge != "" && !verifies(ssoVerifier, t.Challenge)) {
 		w.Logger.Warn("sso reauth refused", zap.String("user", user.ID.String()))
 		return nil, errSSOExpired
 	}

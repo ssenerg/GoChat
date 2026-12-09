@@ -33,7 +33,7 @@ func (s *authService) ListSSOProviders(ctx context.Context, _ *pb.ListSSOProvide
 func (s *authService) BeginSSO(ctx context.Context, req *pb.BeginSSORequest) (*pb.BeginSSOResponse, error) {
 	start, err := actors.Ask[*accounts.SSOStart](ctx, s.sys.Engine, s.sys.Accounts, accounts.BeginSSO{
 		Provider: req.ProviderId, RedirectURI: req.RedirectUri, AppChallenge: req.AppChallenge, LinkTicket: req.LinkTicket,
-		Reauth: req.Reauth, P: optionalPrincipal(ctx),
+		Reauth: req.Reauth, P: optionalPrincipal(ctx), Password: req.Password, SSOToken: req.SsoToken, SSOVerifier: req.SsoVerifier,
 	})
 	if err != nil {
 		return nil, err
@@ -94,7 +94,9 @@ func (s *authService) BeginSSOLink(ctx context.Context, req *pb.BeginSSOLinkRequ
 	if err != nil {
 		return nil, err
 	}
-	ticket, err := actors.Ask[string](ctx, s.sys.Engine, s.sys.Accounts, accounts.BeginSSOLink{P: p, Provider: req.ProviderId, AppChallenge: req.AppChallenge})
+	ticket, err := actors.Ask[string](ctx, s.sys.Engine, s.sys.Accounts, accounts.BeginSSOLink{
+		P: p, Provider: req.ProviderId, AppChallenge: req.AppChallenge, Password: req.Password, SSOToken: req.SsoToken, SSOVerifier: req.SsoVerifier,
+	})
 	if err != nil {
 		return nil, err
 	}

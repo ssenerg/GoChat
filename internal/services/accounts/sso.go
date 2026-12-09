@@ -195,6 +195,13 @@ func (w *worker) beginSSO(ctx context.Context, msg BeginSSO) (*SSOStart, error) 
 	if msg.LinkTicket != "" && (msg.AppChallenge == "" || msg.Reauth) {
 		return nil, ierrors.InvalidArgument("invalid link ticket")
 	}
+	// A link from a session asks for the account's proof: a session alone
+	// would let whoever holds one add a way in that outlives it.
+	if msg.P != nil && !msg.Reauth {
+		if _, err := w.reauthenticate(ctx, msg.P, msg.Password, msg.SSOToken, msg.SSOVerifier); err != nil {
+			return nil, err
+		}
+	}
 	op, err := p.discover(ctx)
 	if err != nil {
 		return nil, err
@@ -713,6 +720,9 @@ func (w *worker) beginSSOLink(ctx context.Context, msg BeginSSOLink) (string, er
 	if !validChallenge(msg.AppChallenge) {
 		return "", ierrors.InvalidArgument("invalid app challenge")
 	}
+	if _, err := w.reauthenticate(ctx, msg.P, msg.Password, msg.SSOToken, msg.SSOVerifier); err != nil {
+		return "", err
+	}
 	return w.ticket(ctx, &models.SSOTicket{Kind: models.SSOTicketLinkStart, UserID: msg.P.UserID, Challenge: msg.AppChallenge, Provider: p.cfg.ID}, ssoTicketTTL)
 }
 
@@ -737,6 +747,10 @@ func (w *worker) linkSSO(ctx context.Context, msg LinkSSO) (*SSOLinkInfo, error)
 		if t.UserID != msg.P.UserID {
 			return nil, ierrors.New(ierrors.CodePermissionDenied, "sign in to the account you were linking, then link it again")
 		}
+	} else if owner, err := w.Repo.GetUserIDByEmail(ctx, t.Email); err != nil || owner != msg.P.UserID {
+		// The ticket is for the account with its email, whose password was
+		// just asked for; another session can't take it.
+		return nil, ierrors.New(ierrors.CodePermissionDenied, "sign in to the account with this email, then link it")
 	}
 	id := &models.SSOIdentity{Issuer: t.Issuer, Subject: t.Subject, Provider: t.Provider, Email: t.Email}
 	if owner, err := w.Repo.GetSSOIdentity(ctx, id.Issuer, id.Subject); err == nil {

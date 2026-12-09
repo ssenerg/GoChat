@@ -4,6 +4,7 @@
 package accounts
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -611,7 +612,8 @@ func (w *worker) verifyMFA(ctx context.Context, msg VerifyMFA) (*LoginResult, er
 	if err != nil {
 		return nil, err
 	}
-	if user.Deactivated || !user.TOTPEnabled {
+	// A sign-in begun before a password change or a revoke is over.
+	if user.Deactivated || !user.TOTPEnabled || cutOff(user, ch.ExpiresAt.Add(-w.Cfg.MFATTL), nil) {
 		_, _ = w.Repo.ConsumeMFAChallenge(ctx, hash)
 		return nil, errBadChallenge
 	}
@@ -692,7 +694,7 @@ func (w *worker) authenticate(ctx context.Context, msg Authenticate) (*models.Pr
 		}
 		return nil, err
 	}
-	if user.Deactivated {
+	if user.Deactivated || cutOff(user, s.CreatedAt, hash) {
 		return nil, ierrors.Unauthenticated()
 	}
 	w.touch(ctx, s, now, msg.IP)
@@ -711,6 +713,12 @@ func (w *worker) authenticate(ctx context.Context, msg Authenticate) (*models.Pr
 		return nil, ierrors.Unauthenticated()
 	}
 	return p, nil
+}
+
+// cutOff reports whether a session, or a sign-in, made at made is one a
+// revoke of user's sessions ended: all but the one it kept.
+func cutOff(user *models.User, made time.Time, hash []byte) bool {
+	return made.Before(user.SessionsAfter) && (hash == nil || !bytes.Equal(hash, user.SessionKept))
 }
 
 // botSession is how long a bot's principal lasts: its sockets reconnect

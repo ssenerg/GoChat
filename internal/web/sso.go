@@ -160,21 +160,28 @@ func (h *Handler) ssoStart(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, res.Url, http.StatusSeeOther)
 }
 
-// ssoLink starts linking an account at a provider to the signed-in one.
-// It answers htmx with where to go: a form's redirect to another site
-// would break the page's form-action policy.
+// ssoLink starts linking an account at a provider to the signed-in one,
+// given its password or a sign-in again. It answers htmx with where to go:
+// a form's redirect to another site would break the page's form-action
+// policy.
 func (h *Handler) ssoLink(w http.ResponseWriter, r *http.Request) {
 	if h.signedIn(w, r) == nil {
 		return
 	}
-	id := r.PathValue("provider")
+	id := r.PostFormValue("provider")
 	if !providerIDRe.MatchString(id) {
 		h.notFound(w, r)
 		return
 	}
+	token, _ := h.reauth(r)
 	ctx, cancel := h.ctx(r)
 	defer cancel()
-	res, err := h.client.Auth.BeginSSO(ctx, &pb.BeginSSORequest{ProviderId: id, RedirectUri: h.cfg.PublicURL + ssoCallback})
+	res, err := h.client.Auth.BeginSSO(ctx, &pb.BeginSSORequest{
+		ProviderId: id, RedirectUri: h.cfg.PublicURL + ssoCallback, Password: r.PostFormValue("password"), SsoToken: token,
+	})
+	if token != "" {
+		h.clearCookie(w, reauthCookie)
+	}
 	if err != nil {
 		h.ssoFragment(w, r, err, "")
 		return
@@ -329,12 +336,16 @@ type ssoData struct {
 	Identities []*pb.SSOIdentity
 	// Providers are those it may link, and HasPassword whether it signs in
 	// with a password too.
-	Providers     []*pb.SSOProvider
-	HasPassword   bool
+	Providers   []*pb.SSOProvider
+	HasPassword bool
+	// Without a password, a link needs a sign-in again at one of Again;
+	// Reauthed names the provider it was just made at.
+	Again         []*pb.SSOProvider
+	Reauthed      string
 	Status, Error string
 }
 
-func (h *Handler) loadSSO(r *http.Request, hasPassword bool) (ssoData, error) {
+func (h *Handler) loadSSO(r *http.Request, hasPassword bool, reauthed string) (ssoData, error) {
 	d := ssoData{Providers: h.ssoProviders(r), HasPassword: hasPassword}
 	if len(d.Providers) == 0 {
 		return d, nil
@@ -346,11 +357,14 @@ func (h *Handler) loadSSO(r *http.Request, hasPassword bool) (ssoData, error) {
 		return d, err
 	}
 	d.Identities = res.Identities
+	if !hasPassword {
+		d.Again, d.Reauthed = linkedProviders(d.Identities), reauthed
+	}
 	return d, nil
 }
 
 // ssoFragment answers with the caller's linked accounts, and with what
-// became of a change to them.
+// became of a change to them. A sign-in again is spent by then.
 func (h *Handler) ssoFragment(w http.ResponseWriter, r *http.Request, err error, ok string) {
 	ctx, cancel := h.ctx(r)
 	me, merr := h.client.Auth.Me(ctx, &pb.MeRequest{})
@@ -359,7 +373,7 @@ func (h *Handler) ssoFragment(w http.ResponseWriter, r *http.Request, err error,
 		h.fail(w, r, merr)
 		return
 	}
-	d, lerr := h.loadSSO(r, me.HasPassword)
+	d, lerr := h.loadSSO(r, me.HasPassword, "")
 	if lerr != nil {
 		h.fail(w, r, lerr)
 		return
